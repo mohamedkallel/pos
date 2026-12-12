@@ -26,6 +26,7 @@ from app.newsletter_html import (
 )
 from app import email_service as email_svc
 from app.permissions import Permission, require_permission
+from app.plan_entitlements import require_entitlement
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +142,7 @@ def newsletter_audience(
     current_user: Annotated[models.User, Depends(require_permission(Permission.SETTINGS_READ))],
 ) -> NewsletterAudienceResponse:
     tenant_id = _require_tenant(current_user)
+    require_entitlement(session, tenant_id, "newsletter")
     billing = _collect_audience_emails(session, tenant_id, "billing_customers")
     reservations = _collect_audience_emails(session, tenant_id, "reservations")
     both = _collect_audience_emails(session, tenant_id, "both")
@@ -160,6 +162,7 @@ def list_newsletter_campaigns(
     limit: int = Query(default=50, ge=1, le=100),
 ) -> list[NewsletterCampaignPublic]:
     tenant_id = _require_tenant(current_user)
+    require_entitlement(session, tenant_id, "newsletter")
     rows = session.exec(
         select(models.NewsletterCampaign)
         .where(models.NewsletterCampaign.tenant_id == tenant_id)
@@ -176,6 +179,7 @@ def get_newsletter_campaign(
     current_user: Annotated[models.User, Depends(require_permission(Permission.SETTINGS_READ))],
 ) -> NewsletterCampaignPublic:
     tenant_id = _require_tenant(current_user)
+    require_entitlement(session, tenant_id, "newsletter")
     c = session.get(models.NewsletterCampaign, campaign_id)
     if c is None or c.tenant_id != tenant_id:
         raise HTTPException(status_code=404, detail="Campaign not found")
@@ -193,6 +197,7 @@ def create_newsletter_campaign(
     current_user: Annotated[models.User, Depends(require_permission(Permission.SETTINGS_UPDATE))],
 ) -> NewsletterCampaignPublic:
     tenant_id = _require_tenant(current_user)
+    require_entitlement(session, tenant_id, "newsletter")
     if not body.consent_confirmed:
         raise HTTPException(
             status_code=400,
@@ -297,6 +302,7 @@ async def newsletter_test_send(
 ) -> dict:
     """Send one preview email immediately (does not create a campaign)."""
     tenant_id = _require_tenant(current_user)
+    require_entitlement(session, tenant_id, "newsletter")
     tenant = session.get(models.Tenant, tenant_id)
     if tenant is None:
         raise HTTPException(status_code=404, detail="Tenant not found")

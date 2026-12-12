@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlmodel import Session, select
 
 from app import models
+from app.plan_entitlements import feature_enforcement_enabled, tenant_has_entitlement
 
 
 PROMO_TYPE_PERCENT_OFF_CATEGORY = "percent_off_category"
@@ -134,6 +135,8 @@ def eligible_promos(
     now_utc: datetime | None = None,
 ) -> list[models.PricePromotion]:
     tenant = session.get(models.Tenant, tenant_id)
+    if feature_enforcement_enabled() and not tenant_has_entitlement(tenant, "promotions"):
+        return []
     local_now = _tenant_now(tenant, now_utc)
     out: list[models.PricePromotion] = []
     for promo in list_enabled_promos(session, tenant_id):
@@ -196,6 +199,10 @@ def resolve_line_price(
     eligible: list[models.PricePromotion] | None = None,
 ) -> dict[str, Any]:
     """Apply best eligible promo to a unit list price. Returns price + audit fields."""
+    if feature_enforcement_enabled() and not tenant_has_entitlement(
+        session.get(models.Tenant, tenant_id), "promotions"
+    ):
+        eligible = []
     promos = eligible if eligible is not None else eligible_promos(
         session, tenant_id=tenant_id, channel=channel, now_utc=now_utc
     )

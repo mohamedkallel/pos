@@ -158,13 +158,13 @@ from .tenant_currency import (
     sync_tenant_currency_symbol_from_code,
 )
 from . import restaurant_groups as rg
+from . import branch_fulfillment as hub_ff
 from .plan_entitlements import (
     feature_enforcement_enabled,
     require_entitlement,
     require_plan_capability,
     tenant_has_entitlement,
 )
-from . import branch_fulfillment as hub_ff
 from . import loyalty_service as loyalty_svc
 from . import loyalty_wallet
 from . import promo_service as promo_svc
@@ -2130,6 +2130,7 @@ def submit_public_guest_feedback(
     lang: str = Depends(_get_requested_language),
 ) -> dict:
     """Anonymous guest feedback (rating + optional comment and contact). Optional reservation_token must match this tenant."""
+    require_entitlement(session, tenant_id, "guest_feedback")
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail=api_error_payload("tenant_not_found", lang))
@@ -2353,6 +2354,7 @@ def list_tenant_guest_feedback(
     limit: int = Query(200, ge=1, le=500),
 ) -> list[dict]:
     """List guest feedback for the current tenant (newest first)."""
+    require_entitlement(session, current_user.tenant_id, "guest_feedback")
     rows = session.exec(
         select(models.GuestFeedback)
         .where(models.GuestFeedback.tenant_id == current_user.tenant_id)
@@ -2441,6 +2443,7 @@ def guest_feedback_summary(
     days: int = Query(90, ge=1, le=730, description="Lookback window in days (UTC)"),
 ) -> dict:
     """Staff analytics: averages, star histogram, and daily counts for the lookback window."""
+    require_entitlement(session, current_user.tenant_id, "guest_feedback")
     if current_user.tenant_id is None:
         raise HTTPException(status_code=403, detail="Tenant required")
     rows = _guest_feedback_rows_for_tenant(session, current_user.tenant_id, days=days)
@@ -2468,6 +2471,9 @@ def export_tenant_guest_feedback(
     """CSV export of guest feedback for the current tenant (UTF-8 BOM for Excel)."""
     if current_user.tenant_id is None:
         raise HTTPException(status_code=403, detail="Tenant required")
+    # Downgrade preserves historical data; the owner can still export it.
+    if current_user.role != models.UserRole.owner:
+        require_entitlement(session, current_user.tenant_id, "guest_feedback")
     rows = _guest_feedback_rows_for_tenant(
         session, current_user.tenant_id, days=days, limit=limit
     )
@@ -2528,6 +2534,7 @@ def public_loyalty_program_info(
     session: Session = Depends(get_session),
 ) -> dict:
     """Public program summary when enabled (join page)."""
+    require_entitlement(session, tenant_id, "loyalty")
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant not found")
@@ -2565,6 +2572,7 @@ def public_loyalty_join(
     body: models.LoyaltyJoinCreate,
     session: Session = Depends(get_session),
 ) -> dict:
+    require_entitlement(session, tenant_id, "loyalty")
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant not found")
@@ -2622,6 +2630,7 @@ def public_loyalty_recover(
     session: Session = Depends(get_session),
 ) -> dict:
     """Find an existing membership by email or phone and return the card token (#372)."""
+    require_entitlement(session, tenant_id, "loyalty")
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant not found")
@@ -2677,6 +2686,7 @@ def public_loyalty_balance(
     ).first()
     if not membership:
         raise HTTPException(status_code=404, detail="Membership not found")
+    require_entitlement(session, membership.tenant_id, "loyalty")
     program = session.get(models.LoyaltyProgram, membership.program_id)
     return {
         "membership": loyalty_svc.membership_to_dict(
@@ -2702,6 +2712,7 @@ def public_loyalty_wallet_status(
     ).first()
     if not membership:
         raise HTTPException(status_code=404, detail="Membership not found")
+    require_entitlement(session, membership.tenant_id, "loyalty")
     program = session.get(models.LoyaltyProgram, membership.program_id)
     status_payload = loyalty_svc.wallet_pass_status(program, include_detail=False)
     status_payload["membership_id"] = membership.id
@@ -2749,6 +2760,7 @@ def public_loyalty_apple_pkpass(
     ).first()
     if not membership:
         raise HTTPException(status_code=404, detail="Membership not found")
+    require_entitlement(session, membership.tenant_id, "loyalty")
     program = session.get(models.LoyaltyProgram, membership.program_id)
     tenant = session.get(models.Tenant, membership.tenant_id)
     if not program or not tenant:
@@ -2792,6 +2804,7 @@ def public_loyalty_google_save(
     ).first()
     if not membership:
         raise HTTPException(status_code=404, detail="Membership not found")
+    require_entitlement(session, membership.tenant_id, "loyalty")
     program = session.get(models.LoyaltyProgram, membership.program_id)
     tenant = session.get(models.Tenant, membership.tenant_id)
     if not program or not tenant:
@@ -2841,6 +2854,7 @@ def passkit_register_device(
     auth = request.headers.get("Authorization")
     if not loyalty_wallet.verify_apple_pass_auth(membership, auth):
         raise HTTPException(status_code=401, detail="Unauthorized")
+    require_entitlement(session, membership.tenant_id, "loyalty")
     if pass_type_identifier != (settings.loyalty_apple_pass_type_id or "").strip():
         raise HTTPException(status_code=404, detail="Pass type not found")
     already = session.exec(
@@ -2876,6 +2890,7 @@ def passkit_unregister_device(
     auth = request.headers.get("Authorization")
     if not loyalty_wallet.verify_apple_pass_auth(membership, auth):
         raise HTTPException(status_code=401, detail="Unauthorized")
+    require_entitlement(session, membership.tenant_id, "loyalty")
     loyalty_wallet.unregister_apple_device(
         session,
         membership=membership,
@@ -2900,6 +2915,12 @@ def passkit_list_updatable_passes(
         pass_type_id=pass_type_identifier,
         passes_updated_since=passesUpdatedSince,
     )
+    if feature_enforcement_enabled():
+        serials = [
+            serial for serial in serials
+            if (membership := loyalty_wallet.membership_by_apple_serial(session, serial))
+            and tenant_has_entitlement(session.get(models.Tenant, membership.tenant_id), "loyalty")
+        ]
     if not serials:
         return Response(status_code=204)
     return {"serialNumbers": serials, "lastUpdated": last_updated}
@@ -2918,6 +2939,7 @@ def passkit_get_latest_pass(
     auth = request.headers.get("Authorization")
     if not loyalty_wallet.verify_apple_pass_auth(membership, auth):
         raise HTTPException(status_code=401, detail="Unauthorized")
+    require_entitlement(session, membership.tenant_id, "loyalty")
     if pass_type_identifier != (settings.loyalty_apple_pass_type_id or "").strip():
         raise HTTPException(status_code=404, detail="Pass type not found")
     program = session.get(models.LoyaltyProgram, membership.program_id)
@@ -2947,6 +2969,7 @@ def get_loyalty_program(
     current_user: Annotated[models.User, Depends(require_permission(Permission.LOYALTY_READ))],
     session: Session = Depends(get_session),
 ) -> dict:
+    require_entitlement(session, current_user.tenant_id, "loyalty")
     program = loyalty_svc.get_or_create_program(session, current_user.tenant_id)
     session.commit()
     session.refresh(program)
@@ -2963,6 +2986,7 @@ def update_loyalty_program(
     current_user: Annotated[models.User, Depends(require_permission(Permission.LOYALTY_WRITE))],
     session: Session = Depends(get_session),
 ) -> dict:
+    require_entitlement(session, current_user.tenant_id, "loyalty")
     program = loyalty_svc.get_or_create_program(session, current_user.tenant_id)
     if body.enabled is not None:
         program.enabled = body.enabled
@@ -3015,6 +3039,7 @@ def list_loyalty_memberships(
     search: str | None = None,
     limit: int = Query(default=100, ge=1, le=500),
 ) -> list[dict]:
+    require_entitlement(session, current_user.tenant_id, "loyalty")
     q = select(models.LoyaltyMembership).where(
         models.LoyaltyMembership.tenant_id == current_user.tenant_id
     )
@@ -3039,6 +3064,7 @@ def get_loyalty_membership(
     current_user: Annotated[models.User, Depends(require_permission(Permission.LOYALTY_READ))],
     session: Session = Depends(get_session),
 ) -> dict:
+    require_entitlement(session, current_user.tenant_id, "loyalty")
     membership = session.get(models.LoyaltyMembership, membership_id)
     if not membership or membership.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=404, detail="Membership not found")
@@ -3064,6 +3090,7 @@ def adjust_loyalty_membership(
     current_user: Annotated[models.User, Depends(require_permission(Permission.LOYALTY_WRITE))],
     session: Session = Depends(get_session),
 ) -> dict:
+    require_entitlement(session, current_user.tenant_id, "loyalty")
     membership = session.get(models.LoyaltyMembership, membership_id)
     if not membership or membership.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=404, detail="Membership not found")
@@ -3092,6 +3119,7 @@ def delete_loyalty_membership(
     session: Session = Depends(get_session),
 ) -> dict:
     """Hard-delete a loyalty membership (tenant-scoped). Ledger/devices cascade; orders unlink."""
+    require_entitlement(session, current_user.tenant_id, "loyalty")
     membership = session.get(models.LoyaltyMembership, membership_id)
     if not membership or membership.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=404, detail="Membership not found")
@@ -3107,6 +3135,7 @@ def set_order_loyalty_membership(
     current_user: Annotated[models.User, Depends(require_permission(Permission.LOYALTY_REDEEM))],
     session: Session = Depends(get_session),
 ) -> dict:
+    require_entitlement(session, current_user.tenant_id, "loyalty")
     order = session.exec(
         select(models.Order).where(
             models.Order.id == order_id,
@@ -3142,6 +3171,7 @@ def redeem_loyalty_on_order(
     current_user: Annotated[models.User, Depends(require_permission(Permission.LOYALTY_REDEEM))],
     session: Session = Depends(get_session),
 ) -> dict:
+    require_entitlement(session, current_user.tenant_id, "loyalty")
     order = session.exec(
         select(models.Order).where(
             models.Order.id == order_id,
@@ -3186,6 +3216,7 @@ def list_promos(
     session: Session = Depends(get_session),
     include_disabled: bool = Query(default=True),
 ) -> list[dict]:
+    require_entitlement(session, current_user.tenant_id, "promotions")
     q = select(models.PricePromotion).where(
         models.PricePromotion.tenant_id == current_user.tenant_id
     )
@@ -3201,6 +3232,7 @@ def create_promo(
     current_user: Annotated[models.User, Depends(require_permission(Permission.PROMO_WRITE))],
     session: Session = Depends(get_session),
 ) -> dict:
+    require_entitlement(session, current_user.tenant_id, "promotions")
     promo = models.PricePromotion(
         tenant_id=current_user.tenant_id,
         name="",
@@ -3221,6 +3253,7 @@ def update_promo(
     current_user: Annotated[models.User, Depends(require_permission(Permission.PROMO_WRITE))],
     session: Session = Depends(get_session),
 ) -> dict:
+    require_entitlement(session, current_user.tenant_id, "promotions")
     promo = session.get(models.PricePromotion, promo_id)
     if not promo or promo.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=404, detail="Promo not found")
@@ -3237,6 +3270,7 @@ def delete_promo(
     current_user: Annotated[models.User, Depends(require_permission(Permission.PROMO_WRITE))],
     session: Session = Depends(get_session),
 ) -> dict:
+    require_entitlement(session, current_user.tenant_id, "promotions")
     promo = session.get(models.PricePromotion, promo_id)
     if not promo or promo.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=404, detail="Promo not found")

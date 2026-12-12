@@ -111,6 +111,28 @@ def export_tenant_bundle(session: Session, tenant_id: int) -> dict[str, Any]:
     guest_feedback = list(
         session.exec(select(models.GuestFeedback).where(models.GuestFeedback.tenant_id == tenant_id)).all()
     )
+    loyalty_programs = list(
+        session.exec(select(models.LoyaltyProgram).where(models.LoyaltyProgram.tenant_id == tenant_id)).all()
+    )
+    loyalty_memberships = list(
+        session.exec(select(models.LoyaltyMembership).where(models.LoyaltyMembership.tenant_id == tenant_id)).all()
+    )
+    loyalty_ledger_entries = list(
+        session.exec(select(models.LoyaltyLedgerEntry).where(models.LoyaltyLedgerEntry.tenant_id == tenant_id)).all()
+    )
+    price_promotions = list(
+        session.exec(select(models.PricePromotion).where(models.PricePromotion.tenant_id == tenant_id)).all()
+    )
+    newsletter_campaigns = list(
+        session.exec(select(models.NewsletterCampaign).where(models.NewsletterCampaign.tenant_id == tenant_id)).all()
+    )
+    campaign_ids = [campaign.id for campaign in newsletter_campaigns if campaign.id is not None]
+    newsletter_recipients = (
+        list(session.exec(select(models.NewsletterRecipient).where(
+            models.NewsletterRecipient.campaign_id.in_(campaign_ids)
+        )).all())
+        if campaign_ids else []
+    )
     career_applications = list(
         session.exec(
             select(models.CareerApplication).where(models.CareerApplication.tenant_id == tenant_id)
@@ -218,6 +240,17 @@ def export_tenant_bundle(session: Session, tenant_id: int) -> dict[str, Any]:
         "tables": [_model_dump_safe(t) for t in tables],
         "reservations": [_model_dump_safe(r) for r in reservations],
         "guest_feedback": [_model_dump_safe(g) for g in guest_feedback],
+        "loyalty_programs": [_model_dump_safe(p) for p in loyalty_programs],
+        "loyalty_memberships": [
+            _model_dump_safe(m, exclude={"member_token", "apple_auth_token", "referral_code"})
+            for m in loyalty_memberships
+        ],
+        "loyalty_ledger_entries": [_model_dump_safe(e) for e in loyalty_ledger_entries],
+        "price_promotions": [_model_dump_safe(p) for p in price_promotions],
+        "newsletter_campaigns": [_model_dump_safe(c) for c in newsletter_campaigns],
+        "newsletter_recipients": [
+            _model_dump_safe(r, exclude={"tracking_token"}) for r in newsletter_recipients
+        ],
         "career_applications": [_model_dump_safe(c) for c in career_applications],
         "billing_customers": [_model_dump_safe(b) for b in billing_customers],
         "orders": [_model_dump_safe(o) for o in orders],

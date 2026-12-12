@@ -12,6 +12,7 @@ from app import email_service as email_svc
 from app import models
 from app.db import engine, pool_under_pressure
 from app.newsletter_html import plain_fallback, wrap_newsletter_document
+from app.plan_entitlements import feature_enforcement_enabled, tenant_has_entitlement
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,10 @@ def _pick_next_recipient(session: Session) -> tuple[int, int] | None:
         .limit(20)
     ).all()
     for campaign in campaigns:
+        if feature_enforcement_enabled() and not tenant_has_entitlement(
+            session.get(models.Tenant, campaign.tenant_id), "newsletter"
+        ):
+            continue
         recip = session.exec(
             select(models.NewsletterRecipient)
             .where(
@@ -86,6 +91,11 @@ async def _send_one(campaign_id: int, recip_id: int) -> None:
         if campaign is None or recip is None:
             return
         if recip.status != "pending":
+            return
+
+        if feature_enforcement_enabled() and not tenant_has_entitlement(
+            session.get(models.Tenant, campaign.tenant_id), "newsletter"
+        ):
             return
 
         now = datetime.now(timezone.utc)

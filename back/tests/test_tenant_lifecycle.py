@@ -72,6 +72,61 @@ class TestTenantLifecycle(PgClientTestCase):
         self.assertEqual(data["tenant"]["name"], "Lifecycle Café")
         self.assertTrue(any(u.get("email") == "tl-owner@test.local" for u in data["users"]))
 
+    def test_export_preserves_growth_records_without_bearer_tokens(self) -> None:
+        program = models.LoyaltyProgram(tenant_id=self.tenant_id, enabled=True)
+        self.session.add(program)
+        self.session.flush()
+        member = models.LoyaltyMembership(
+            tenant_id=self.tenant_id,
+            program_id=program.id,
+            display_name="Member",
+            email="member@amvara.de",
+            member_token="owner-card-token",
+            referral_code="OWNER-REF",
+            apple_auth_token="wallet-auth-token",
+        )
+        campaign = models.NewsletterCampaign(
+            tenant_id=self.tenant_id,
+            subject="News",
+            body_html="<p>Hello</p>",
+        )
+        self.session.add(member)
+        self.session.add(campaign)
+        self.session.add(models.PricePromotion(
+            tenant_id=self.tenant_id,
+            name="Discount",
+            percent_off=10,
+            category="Drinks",
+        ))
+        self.session.flush()
+        self.session.add(models.LoyaltyLedgerEntry(
+            tenant_id=self.tenant_id,
+            membership_id=member.id,
+            entry_type="earn",
+            units=1,
+            balance_after=1,
+        ))
+        self.session.add(models.NewsletterRecipient(
+            campaign_id=campaign.id,
+            email="member@amvara.de",
+            tracking_token="tracking-001",
+        ))
+        self.session.commit()
+
+        response = self.client.get("/tenant/data-export", headers=_bearer_headers(self.owner))
+        self.assertEqual(response.status_code, 200, response.text)
+        archive = zipfile.ZipFile(io.BytesIO(response.content))
+        data = json.loads(archive.read("tenant-export.json"))
+        self.assertEqual(len(data["loyalty_programs"]), 1)
+        self.assertEqual(len(data["loyalty_memberships"]), 1)
+        self.assertEqual(len(data["loyalty_ledger_entries"]), 1)
+        self.assertEqual(len(data["price_promotions"]), 1)
+        self.assertEqual(len(data["newsletter_campaigns"]), 1)
+        self.assertEqual(len(data["newsletter_recipients"]), 1)
+        self.assertNotIn("member_token", data["loyalty_memberships"][0])
+        self.assertNotIn("apple_auth_token", data["loyalty_memberships"][0])
+        self.assertNotIn("tracking_token", data["newsletter_recipients"][0])
+
     def test_purge_wrong_name_rejected(self) -> None:
         r = self.client.post(
             "/tenant/purge",

@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlmodel import Session, select
 
 from . import models
+from .plan_entitlements import feature_enforcement_enabled, tenant_has_entitlement
 
 
 def _now() -> datetime:
@@ -448,6 +449,10 @@ def award_on_order_paid(session: Session, order: models.Order) -> models.Loyalty
     with order_id NULL (#327 / #331).
     """
     if not order or not order.id or not order.paid_at:
+        return None
+    if feature_enforcement_enabled() and not tenant_has_entitlement(
+        session.get(models.Tenant, order.tenant_id), "loyalty"
+    ):
         return None
     if not order.loyalty_membership_id:
         return None
