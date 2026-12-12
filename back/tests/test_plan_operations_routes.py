@@ -51,6 +51,8 @@ class TestPlanOperationsRoutes(PgClientTestCase):
             ("/restaurant-group", "restaurant_groups"),
             ("/hub-fulfillments", "restaurant_groups"),
             ("/orders/1/payments", "split_bill"),
+            ("/billing-customers", "customer_invoices"),
+            ("/catalog", "supplier_catalog"),
         )
         with patch.object(settings, "saas_feature_enforcement_enabled", True):
             for path, capability in paths_and_capabilities:

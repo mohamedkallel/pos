@@ -7908,7 +7908,7 @@ def reorder_product_questions(
 # ============ PROVIDERS ============
 
 
-@app.get("/providers")
+@app.get("/providers", dependencies=[Depends(require_plan_capability("supplier_catalog"))])
 @limiter.limit(
     f"{getattr(settings, 'rate_limit_admin_per_minute', 30)}/minute",
     key_func=_rate_limit_key_user,
@@ -7929,7 +7929,7 @@ def list_providers(
     return session.exec(query.order_by(models.Provider.name)).all()
 
 
-@app.get("/providers/{provider_id}")
+@app.get("/providers/{provider_id}", dependencies=[Depends(require_plan_capability("supplier_catalog"))])
 @limiter.limit(
     f"{getattr(settings, 'rate_limit_admin_per_minute', 30)}/minute",
     key_func=_rate_limit_key_user,
@@ -7952,7 +7952,7 @@ def get_provider(
     return provider
 
 
-@app.post("/providers")
+@app.post("/providers", dependencies=[Depends(require_plan_capability("supplier_catalog"))])
 @limiter.limit(
     f"{getattr(settings, 'rate_limit_admin_per_minute', 30)}/minute",
     key_func=_rate_limit_key_user,
@@ -7991,7 +7991,7 @@ def create_provider(
     return provider
 
 
-@app.patch("/providers/{provider_id}")
+@app.patch("/providers/{provider_id}", dependencies=[Depends(require_plan_capability("supplier_catalog"))])
 @limiter.limit(
     f"{getattr(settings, 'rate_limit_admin_per_minute', 30)}/minute",
     key_func=_rate_limit_key_user,
@@ -8068,7 +8068,7 @@ def update_personal_provider(
 # ============ PRODUCT CATALOG ============
 
 
-@app.get("/catalog")
+@app.get("/catalog", dependencies=[Depends(require_plan_capability("supplier_catalog"))])
 async def list_catalog(
     request: Request,
     response: Response,
@@ -8202,7 +8202,7 @@ async def list_catalog(
     return JSONResponse(content=result)
 
 
-@app.get("/catalog/categories")
+@app.get("/catalog/categories", dependencies=[Depends(require_plan_capability("supplier_catalog"))])
 async def get_catalog_categories(
     request: Request,
     response: Response,
@@ -8217,7 +8217,7 @@ async def get_catalog_categories(
     )
 
 
-@app.get("/catalog/{catalog_id}")
+@app.get("/catalog/{catalog_id}", dependencies=[Depends(require_plan_capability("supplier_catalog"))])
 async def get_catalog_item(
     request: Request,
     response: Response,
@@ -8327,7 +8327,7 @@ async def get_catalog_item(
 # ============ PROVIDER PRODUCTS ============
 
 
-@app.get("/providers/{provider_id}/products")
+@app.get("/providers/{provider_id}/products", dependencies=[Depends(require_plan_capability("supplier_catalog"))])
 def list_provider_products(
     provider_id: int,
     current_user: Annotated[models.User, Depends(require_permission(Permission.CATALOG_READ))],
@@ -8349,7 +8349,7 @@ def list_provider_products(
     ).all()
 
 
-@app.post("/providers/{provider_id}/products")
+@app.post("/providers/{provider_id}/products", dependencies=[Depends(require_plan_capability("supplier_catalog"))])
 @limiter.limit(
     f"{getattr(settings, 'rate_limit_admin_per_minute', 30)}/minute",
     key_func=_rate_limit_key_user,
@@ -17840,7 +17840,7 @@ def delete_order(
     return {"status": "deleted", "order_id": order.id}
 
 
-@app.put("/orders/{order_id}/billing-customer")
+@app.put("/orders/{order_id}/billing-customer", dependencies=[Depends(require_plan_capability("customer_invoices"))])
 def set_order_billing_customer(
     order_id: int,
     body: models.OrderBillingCustomerSet,
@@ -17870,7 +17870,7 @@ def set_order_billing_customer(
     return {"order_id": order.id, "billing_customer_id": order.billing_customer_id}
 
 
-@app.post("/orders/{order_id}/invoice-email")
+@app.post("/orders/{order_id}/invoice-email", dependencies=[Depends(require_plan_capability("customer_invoices"))])
 async def send_order_invoice_email_endpoint(
     order_id: int,
     body: models.OrderInvoiceEmailBody,
@@ -17999,7 +17999,7 @@ async def send_order_invoice_email_endpoint(
     }
 
 
-@app.get("/orders/{order_id}/fiscal-invoice")
+@app.get("/orders/{order_id}/fiscal-invoice", dependencies=[Depends(require_plan_capability("customer_invoices"))])
 def get_order_fiscal_invoice(
     order_id: int,
     current_user: Annotated[models.User, Depends(require_permission(Permission.ORDER_READ))],
@@ -18020,7 +18020,7 @@ def get_order_fiscal_invoice(
     return fiscal_invoice_public_dict(fi)
 
 
-@app.post("/orders/{order_id}/fiscal-invoice/issue")
+@app.post("/orders/{order_id}/fiscal-invoice/issue", dependencies=[Depends(require_plan_capability("customer_invoices"))])
 def issue_order_fiscal_invoice(
     order_id: int,
     current_user: Annotated[models.User, Depends(require_permission(Permission.ORDER_READ))],
@@ -18046,7 +18046,7 @@ def issue_order_fiscal_invoice(
     return fiscal_invoice_public_dict(fi)
 
 
-@app.post("/orders/{order_id}/payments/{payment_id}/fiscal-invoice/issue")
+@app.post("/orders/{order_id}/payments/{payment_id}/fiscal-invoice/issue", dependencies=[Depends(require_plan_capability("customer_invoices"))])
 def issue_payment_fiscal_invoice(
     order_id: int,
     payment_id: int,
@@ -18080,7 +18080,7 @@ def issue_payment_fiscal_invoice(
     return fiscal_invoice_public_dict(fi)
 
 
-@app.get("/orders/{order_id}/payments/{payment_id}/fiscal-invoice")
+@app.get("/orders/{order_id}/payments/{payment_id}/fiscal-invoice", dependencies=[Depends(require_plan_capability("customer_invoices"))])
 def get_payment_fiscal_invoice(
     order_id: int,
     payment_id: int,
@@ -18109,7 +18109,7 @@ def get_payment_fiscal_invoice(
     return fiscal_invoice_public_dict(fi)
 
 
-@app.post("/orders/{order_id}/fiscal-invoice/cancel")
+@app.post("/orders/{order_id}/fiscal-invoice/cancel", dependencies=[Depends(require_plan_capability("customer_invoices"))])
 def cancel_order_fiscal_invoice(
     order_id: int,
     current_user: Annotated[models.User, Depends(require_permission(Permission.ORDER_READ))],
@@ -18497,7 +18497,7 @@ def update_hub_fulfillment(
 # ---------- Billing customers (Factura) ----------
 
 
-@app.get("/billing-customers")
+@app.get("/billing-customers", dependencies=[Depends(require_plan_capability("customer_invoices"))])
 def list_billing_customers(
     current_user: Annotated[models.User, Depends(require_permission(Permission.BILLING_CUSTOMER_READ))],
     search: str | None = Query(None, description="Search by name, company_name, tax_id, email"),
@@ -18525,7 +18525,7 @@ def list_billing_customers(
     return [_billing_customer_dict(c, current_user.tenant_id) for c in customers]
 
 
-@app.post("/billing-customers")
+@app.post("/billing-customers", dependencies=[Depends(require_plan_capability("customer_invoices"))])
 def create_billing_customer(
     body: models.BillingCustomerCreate,
     current_user: Annotated[models.User, Depends(require_permission(Permission.BILLING_CUSTOMER_WRITE))],
@@ -18547,7 +18547,7 @@ def create_billing_customer(
     return _billing_customer_dict(customer, current_user.tenant_id)
 
 
-@app.get("/billing-customers/{customer_id}")
+@app.get("/billing-customers/{customer_id}", dependencies=[Depends(require_plan_capability("customer_invoices"))])
 def get_billing_customer(
     customer_id: int,
     current_user: Annotated[models.User, Depends(require_permission(Permission.BILLING_CUSTOMER_READ))],
@@ -18559,7 +18559,7 @@ def get_billing_customer(
     return _billing_customer_dict(customer, current_user.tenant_id)
 
 
-@app.put("/billing-customers/{customer_id}")
+@app.put("/billing-customers/{customer_id}", dependencies=[Depends(require_plan_capability("customer_invoices"))])
 def update_billing_customer(
     customer_id: int,
     body: models.BillingCustomerUpdate,
@@ -18596,7 +18596,7 @@ def update_billing_customer(
     return _billing_customer_dict(customer, current_user.tenant_id)
 
 
-@app.delete("/billing-customers/{customer_id}")
+@app.delete("/billing-customers/{customer_id}", dependencies=[Depends(require_plan_capability("customer_invoices"))])
 def delete_billing_customer(
     customer_id: int,
     current_user: Annotated[models.User, Depends(require_permission(Permission.BILLING_CUSTOMER_WRITE))],
