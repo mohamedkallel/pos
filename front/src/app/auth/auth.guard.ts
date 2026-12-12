@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { catchError, map, of, switchMap } from 'rxjs';
-import { ApiService, type SaasSubscription } from '../services/api.service';
+import { ApiService } from '../services/api.service';
 
 export const authGuard: CanActivateFn = (route, state) => {
   const apiService = inject(ApiService);
@@ -38,31 +38,10 @@ export const authGuard: CanActivateFn = (route, state) => {
       return of(true);
     }
     return apiService.getOtpStatus().pipe(
-      switchMap((otp) => {
-        if (otp.otp_enrollment_required) {
-          return of(router.createUrlTree(['/account/security']));
-        }
-        return apiService.getSaasSubscription().pipe(
-          map((sub: SaasSubscription) => {
-            if (!sub.enabled || sub.has_access) {
-              return true;
-            }
-            return router.createUrlTree(['/paywall']);
-          }),
-          catchError(() => of(true)),
-        );
-      }),
-      catchError(() =>
-        apiService.getSaasSubscription().pipe(
-          map((sub: SaasSubscription) => {
-            if (!sub.enabled || sub.has_access) {
-              return true;
-            }
-            return router.createUrlTree(['/paywall']);
-          }),
-          catchError(() => of(true)),
-        ),
-      ),
+      map((otp) => otp.otp_enrollment_required
+        ? router.createUrlTree(['/account/security'])
+        : true),
+      catchError(() => of(true)),
     );
   };
 

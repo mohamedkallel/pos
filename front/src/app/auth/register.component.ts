@@ -10,6 +10,7 @@ import { ApiErrorMessageService } from '../services/api-error-message.service';
 import { LanguagePickerComponent } from '../shared/language-picker.component';
 import { LegalLinksComponent } from '../shared/legal-links.component';
 import { createPasskey, getPasskey, webauthnSupported } from './webauthn.util';
+import { majorToMinor, minorInputStep, minorToMajor } from '../shared/money';
 
 interface StarterProductState {
   name: string;
@@ -265,9 +266,9 @@ const STARTER_DEFAULTS: StarterProductState[] = [
                   type="number"
                   class="starter-product-price"
                   min="0"
-                  step="0.01"
+                  [step]="minorInputStep(currencyCode())"
                   [disabled]="!item.enabled"
-                  [value]="item.priceCents / 100"
+                  [value]="minorToMajor(item.priceCents, currencyCode())"
                   (input)="updateStarterPrice(item.name, $event)"
                 >
               </label>
@@ -295,8 +296,8 @@ const STARTER_DEFAULTS: StarterProductState[] = [
                     type="number"
                     class="starter-product-price"
                     min="0"
-                    step="0.01"
-                    [value]="product.price_cents / 100"
+                    [step]="minorInputStep(currencyCode())"
+                    [value]="minorToMajor(product.price_cents, currencyCode())"
                     (input)="updateOnboardedPrice(product.id, $event)"
                   >
                 </div>
@@ -721,7 +722,9 @@ export class RegisterComponent implements OnInit {
   starterProducts = signal<StarterProductState[]>(STARTER_DEFAULTS.map((p) => ({ ...p })));
   onboardedProducts = signal<OnboardedProduct[]>([]);
   pendingPhotos = new Map<number, File>();
-  paywallEnabled = signal(false);
+  currencyCode = signal('EUR');
+  readonly minorInputStep = minorInputStep;
+  readonly minorToMajor = minorToMajor;
   passkeysAvailable = signal(false);
   signupUsedPasskey = signal(false);
 
@@ -757,10 +760,6 @@ export class RegisterComponent implements OnInit {
         this.legalPrivacyUrl.set(u.privacy_policy_url ?? null);
       },
       error: () => {},
-    });
-    this.api.getSaasConfig().subscribe({
-      next: (c) => this.paywallEnabled.set(!!c.enabled),
-      error: () => this.paywallEnabled.set(false),
     });
     if (webauthnSupported()) {
       this.api.getWebAuthnConfig().subscribe({
@@ -809,8 +808,8 @@ export class RegisterComponent implements OnInit {
 
   updateStarterPrice(name: string, event: Event): void {
     const raw = (event.target as HTMLInputElement).value;
-    const euros = parseFloat(raw);
-    const cents = Number.isFinite(euros) ? Math.round(euros * 100) : 0;
+    const major = parseFloat(raw);
+    const cents = Number.isFinite(major) ? majorToMinor(major, this.currencyCode()) : 0;
     this.starterProducts.update((items) =>
       items.map((item) => (item.name === name ? { ...item, priceCents: cents } : item)),
     );
@@ -818,8 +817,8 @@ export class RegisterComponent implements OnInit {
 
   updateOnboardedPrice(productId: number, event: Event): void {
     const raw = (event.target as HTMLInputElement).value;
-    const euros = parseFloat(raw);
-    const cents = Number.isFinite(euros) ? Math.round(euros * 100) : 0;
+    const major = parseFloat(raw);
+    const cents = Number.isFinite(major) ? majorToMinor(major, this.currencyCode()) : 0;
     this.onboardedProducts.update((items) =>
       items.map((item) => (item.id === productId ? { ...item, price_cents: cents } : item)),
     );
@@ -843,14 +842,10 @@ export class RegisterComponent implements OnInit {
   }
 
   finishCtaKey(): string {
-    return this.paywallEnabled() ? 'AUTH.SIGNUP_CONTINUE_PAYWALL' : 'AUTH.SIGNUP_GO_DASHBOARD';
+    return 'AUTH.SIGNUP_GO_DASHBOARD';
   }
 
   finishSignup(): void {
-    if (this.paywallEnabled()) {
-      void this.router.navigate(['/paywall']);
-      return;
-    }
     void this.router.navigate(['/dashboard']);
   }
 
@@ -949,6 +944,7 @@ export class RegisterComponent implements OnInit {
         this.api.login(email, password).subscribe({
           next: () => {
             this.pendingPassword.set('');
+            this.loadTenantCurrency();
             this.loading.set(false);
             this.step.set(3);
           },
@@ -981,6 +977,7 @@ export class RegisterComponent implements OnInit {
           error: reject,
         });
       });
+      this.loadTenantCurrency();
       this.loading.set(false);
       this.step.set(3);
     } catch (err: unknown) {
@@ -994,6 +991,13 @@ export class RegisterComponent implements OnInit {
         );
       }
     }
+  }
+
+  private loadTenantCurrency(): void {
+    this.api.getTenantSettings().subscribe({
+      next: (settings) => this.currencyCode.set((settings.currency_code || 'EUR').toUpperCase()),
+      error: () => this.currencyCode.set('EUR'),
+    });
   }
 
   resendVerifyCode(): void {

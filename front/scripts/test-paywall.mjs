@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Puppeteer smoke: SaaS signup hard paywall (#296 / docs/0052-saas-signup-paywall.md).
+ * Puppeteer smoke: Free signup access and optional Pro upgrade screen.
  *
  * When SAAS_PAYWALL_ENABLED=true:
- *   register a non-grandfathered tenant → login → /paywall → Start free trial → staff unlocks.
+ *   register a tenant → login → dashboard → optional Pro upgrade screen → dashboard.
  * When paywall is off (local default): skip with exit 0 and a clear message.
  *
  * Usage (from repo root or front/):
@@ -152,7 +152,7 @@ async function main() {
   console.log('GET /api/saas/config:', JSON.stringify(config));
   if (!config.enabled) {
     const msg =
-      'SKIP: SAAS_PAYWALL_ENABLED is false. Set SAAS_PAYWALL_ENABLED=true in config.env, then: ' +
+      'SKIP: SaaS plan display is disabled. Set SAAS_PAYWALL_ENABLED=true in config.env, then: ' +
       'docker compose --env-file config.env -f docker-compose.yml -f docker-compose.dev.yml up -d back. ' +
       'See docs/0052-saas-signup-paywall.md and docs/testing.md.';
     console.log(msg);
@@ -223,80 +223,40 @@ async function main() {
 
     let url = page.url();
     console.log('   URL after login:', url);
-    if (!url.includes('/paywall')) {
-      throw new Error(`Expected redirect to /paywall after login; got ${url}`);
+    if (!url.includes('/dashboard')) {
+      throw new Error(`Expected Free dashboard after login; got ${url}`);
     }
 
-    console.log('3. Asserting paywall UI (no raw PAYWALL.* keys)…');
-    await page.waitForSelector('[data-testid="paywall-page"]', { timeout: 15000 });
-    await page.waitForSelector('[data-testid="paywall-start-trial"]', { timeout: 15000 });
+    console.log('3. Checking Free dashboard remains accessible…');
+    await page.goto(new URL('/dashboard', baseUrl).href, {
+      waitUntil: 'networkidle2',
+      timeout: 20000,
+    });
+    if (!page.url().includes('/dashboard')) {
+      throw new Error(`Dashboard did not remain available: ${page.url()}`);
+    }
 
+    console.log('4. Checking upgrade screen and return path…');
+    await page.goto(new URL('/paywall?feature=reservations', baseUrl).href, {
+      waitUntil: 'networkidle2',
+      timeout: 20000,
+    });
+    await page.waitForSelector('[data-testid="paywall-page"]', { timeout: 15000 });
     const ui = await page.evaluate(() => {
       const body = (document.body?.innerText || '').trim();
       return {
         body,
         hasRawKeys: /PAYWALL\.[A-Z0-9_]+/.test(body),
-        titleOk: /Choose a plan to continue/i.test(body),
-        trialBtn: (document.querySelector('[data-testid="paywall-start-trial"]')?.textContent || '').trim(),
+        titleOk: /Upgrade to Pro/i.test(body),
+        dashboardLink: !!document.querySelector('a[href="/dashboard"]'),
       };
     });
-    if (ui.hasRawKeys) {
-      throw new Error('Raw PAYWALL.* i18n keys visible on /paywall');
+    if (ui.hasRawKeys || !ui.titleOk || !ui.dashboardLink) {
+      throw new Error(`Upgrade screen incomplete. Body snippet: ${ui.body.slice(0, 200)}`);
     }
-    if (!ui.titleOk) {
-      throw new Error(`Paywall title not localized as expected. Body snippet: ${ui.body.slice(0, 200)}`);
-    }
-    if (!/free trial/i.test(ui.trialBtn)) {
-      throw new Error(`Start-trial button text unexpected: "${ui.trialBtn}"`);
-    }
-    console.log('   Paywall copy OK:', ui.trialBtn);
-
-    console.log('4. Click Start free trial…');
-    await page.click('[data-testid="paywall-start-trial"]');
-    await page.waitForFunction(
-      () => {
-        const path = location.pathname;
-        if (path.includes('/dashboard')) return true;
-        return !!document.querySelector('[data-testid="paywall-unlocked"]');
-      },
-      { timeout: 20000 },
-    );
-    await sleep(800);
-    url = page.url();
-    console.log('   URL after trial:', url);
-
-    if (url.includes('/paywall')) {
-      const unlocked = await page.$('[data-testid="paywall-unlocked"]');
-      if (!unlocked) {
-        throw new Error('Still on /paywall without unlocked state after start-trial');
-      }
-      console.log('5. Unlocked on paywall; opening dashboard…');
-      await page.click('a.btn-link, a[href="/dashboard"]');
-      await page.waitForFunction(() => location.pathname.includes('/dashboard'), {
-        timeout: 15000,
-      });
-      url = page.url();
-    }
-
-    if (!url.includes('/dashboard')) {
-      throw new Error(`Expected /dashboard after trial; got ${url}`);
-    }
-
-    // Confirm staff route stays unlocked (authGuard + subscription)
-    await page.goto(new URL('/dashboard', baseUrl).href, {
-      waitUntil: 'networkidle2',
-      timeout: 20000,
-    });
-    await sleep(500);
-    url = page.url();
-    if (url.includes('/paywall')) {
-      throw new Error('Dashboard redirected back to /paywall after trial (access not unlocked)');
-    }
-    if (!url.includes('/dashboard')) {
-      throw new Error(`Unexpected URL after dashboard navigation: ${url}`);
-    }
-
-    console.log('\n>>> RESULT: Paywall smoke OK (register → /paywall → trial → dashboard).');
+    await page.click('a[href="/dashboard"]');
+    await page.waitForFunction(() => location.pathname.includes('/dashboard'), { timeout: 15000 });
+    console.log('\n>>> RESULT: Free access and upgrade screen smoke OK.');
   } catch (err) {
     console.error('FAIL:', err.message);
     process.exitCode = 1;

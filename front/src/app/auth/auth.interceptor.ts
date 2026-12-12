@@ -67,14 +67,9 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   return next(req).pipe(
     catchError((error: HttpErrorResponse) => {
       const apiService = injector.get(ApiService);
-      // Hard paywall: staff APIs return 402 until trial/subscription
-      if (error.status === 402) {
-        const currentPath = getCurrentPath(router.url);
-        if (!currentPath.startsWith('/paywall') && !isPublicRoute(currentPath)) {
-          void router.navigate(['/paywall']);
-        }
-        return throwError(() => error);
-      }
+      // A paid action can return 402; keep Free table service accessible.
+      // The feature page or plan guard presents its upgrade path.
+      if (error.status === 402) return throwError(() => error);
       // Handle 401 Unauthorized errors
       if (error.status === 401) {
         // On public routes, do not redirect or refresh; let the request fail

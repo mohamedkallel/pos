@@ -125,6 +125,7 @@ type NavGroupKey = 'operations' | 'planning' | 'catalog' | 'admin';
                 <path d="M12 6v6l4 2"/>
               </svg>
               <span>{{ 'NAV.MY_SHIFT' | translate }}</span>
+                      @if (api.isPlanLocked('shift_planning')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
             </a>
           }
           <a routerLink="/talk" routerLinkActive="active" class="nav-link" data-testid="nav-talk" (click)="closeSidebar()">
@@ -196,6 +197,7 @@ type NavGroupKey = 'operations' | 'planning' | 'catalog' | 'admin';
                   @if (canViewCustomers()) {
                     <a routerLink="/customers" routerLinkActive="active" class="nav-sublink" (click)="closeSidebar()">
                       <span>{{ 'NAV.CUSTOMERS' | translate }}</span>
+                      @if (api.isPlanLocked('customer_invoices')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
                     </a>
                   }
                 </div>
@@ -226,6 +228,7 @@ type NavGroupKey = 'operations' | 'planning' | 'catalog' | 'admin';
                   @if (canViewWorkingPlan() && moduleEnabled('working_plan')) {
                     <a routerLink="/working-plan" routerLinkActive="active" class="nav-sublink" (click)="closeSidebar()">
                       <span>{{ 'NAV.WORKING_PLAN' | translate }}</span>
+                      @if (api.isPlanLocked('shift_planning')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
                       @if (api.workingPlanHasUpdates()) {
                         <span class="nav-update-star" aria-label="Updated">*</span>
                       }
@@ -234,9 +237,11 @@ type NavGroupKey = 'operations' | 'planning' | 'catalog' | 'admin';
                   @if (canViewReservations() && moduleEnabled('reservations')) {
                     <a routerLink="/reservations" routerLinkActive="active" class="nav-sublink" (click)="closeSidebar()">
                       <span>{{ 'NAV.RESERVATIONS' | translate }}</span>
+                      @if (api.isPlanLocked('reservations')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
                     </a>
                     <a routerLink="/guest-feedback" routerLinkActive="active" class="nav-sublink" (click)="closeSidebar()">
                       <span>{{ 'NAV.GUEST_FEEDBACK' | translate }}</span>
+                      @if (api.isPlanLocked('guest_feedback')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
                     </a>
                   }
                   @if (isOwner()) {
@@ -289,6 +294,7 @@ type NavGroupKey = 'operations' | 'planning' | 'catalog' | 'admin';
                   @if (moduleEnabled('providers')) {
                     <a routerLink="/catalog" routerLinkActive="active" class="nav-sublink" (click)="closeSidebar()">
                       <span>{{ 'NAV.CATALOG' | translate }}</span>
+                      @if (api.isPlanLocked('supplier_catalog')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
                     </a>
                   }
                   @if (canViewInventory() && moduleEnabled('inventory')) {
@@ -301,6 +307,7 @@ type NavGroupKey = 'operations' | 'planning' | 'catalog' | 'admin';
                         (click)="toggleInventory($event)"
                       >
                         <span>{{ 'NAV.INVENTORY' | translate }}</span>
+                      @if (api.isPlanLocked('inventory')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
                         <svg class="chevron" [class.open]="inventoryOpen()" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                           <polyline points="6 9 12 15 18 9"/>
                         </svg>
@@ -309,21 +316,27 @@ type NavGroupKey = 'operations' | 'planning' | 'catalog' | 'admin';
                         <div class="nav-nested-submenu" id="nav-group-inventory">
                           <a routerLink="/inventory/items" routerLinkActive="active" class="nav-sublink nav-sublink--nested" (click)="closeSidebar()">
                             <span>{{ 'NAV.ITEMS' | translate }}</span>
+                      @if (api.isPlanLocked('inventory')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
                           </a>
                           <a routerLink="/inventory/suppliers" routerLinkActive="active" class="nav-sublink nav-sublink--nested" (click)="closeSidebar()">
                             <span>{{ 'NAV.SUPPLIERS' | translate }}</span>
+                      @if (api.isPlanLocked('inventory')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
                           </a>
                           <a routerLink="/inventory/warehouses" routerLinkActive="active" class="nav-sublink nav-sublink--nested" (click)="closeSidebar()">
                             <span>{{ 'NAV.WAREHOUSES' | translate }}</span>
+                      @if (api.isPlanLocked('inventory')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
                           </a>
                           <a routerLink="/inventory/purchase-orders" routerLinkActive="active" class="nav-sublink nav-sublink--nested" (click)="closeSidebar()">
                             <span>{{ 'NAV.PURCHASE_ORDERS' | translate }}</span>
+                      @if (api.isPlanLocked('inventory')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
                           </a>
                           <a routerLink="/inventory/stock" routerLinkActive="active" class="nav-sublink nav-sublink--nested" (click)="closeSidebar()">
                             <span>{{ 'NAV.STOCK_DASHBOARD' | translate }}</span>
+                      @if (api.isPlanLocked('inventory')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
                           </a>
                           <a routerLink="/inventory/reports" routerLinkActive="active" class="nav-sublink nav-sublink--nested" (click)="closeSidebar()">
                             <span>{{ 'NAV.REPORTS' | translate }}</span>
+                            @if (api.isPlanLocked('inventory')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
                           </a>
                         </div>
                       }
@@ -357,6 +370,7 @@ type NavGroupKey = 'operations' | 'planning' | 'catalog' | 'admin';
                   @if (canViewReports()) {
                     <a routerLink="/reports" routerLinkActive="active" class="nav-sublink" (click)="closeSidebar()">
                       <span>{{ 'NAV.REPORTS' | translate }}</span>
+                      @if (api.isPlanLocked('sales_reports')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
                     </a>
                   }
                   @if (canViewUsers() && moduleEnabled('users')) {
@@ -367,6 +381,7 @@ type NavGroupKey = 'operations' | 'planning' | 'catalog' | 'admin';
                   @if (canViewContracts() && moduleEnabled('contracts')) {
                     <a routerLink="/contracts" routerLinkActive="active" class="nav-sublink" (click)="closeSidebar()">
                       <span>{{ 'NAV.CONTRACTS' | translate }}</span>
+                      @if (api.isPlanLocked('staff_contracts')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
                     </a>
                   }
                   @if (canViewSettings()) {
@@ -536,6 +551,7 @@ export class SidebarComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnInit() {
     this.api.ensureTenantUiModulesLoaded().subscribe();
+    this.api.getSaasSubscription().subscribe({ error: () => {} });
     this.api.user$.subscribe(user => {
       this.user.set(user);
       if (user) {

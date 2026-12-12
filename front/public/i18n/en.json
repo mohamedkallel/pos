@@ -103,6 +103,7 @@
     "EMAIL_DOMAIN_NOT_ALLOWED": "This email domain is not allowed for signup."
   },
   "NAV": {
+    "PRO": "Pro",
     "HOME": "Home",
     "DASHBOARD": "Dashboard",
     "ORDERS": "Orders",
@@ -808,13 +809,13 @@
     "EMAIL_DOMAIN_NOT_ALLOWED": "Example and other reserved email domains cannot be used for signup."
   },
   "PAYWALL": {
-    "TITLE": "Choose a plan to continue",
-    "LEAD": "Your restaurant account is ready. Start a free trial or subscribe to unlock the staff app.",
+    "TITLE": "Upgrade to Pro",
+    "LEAD": "Free table service remains available. Upgrade to unlock extra tools.",
     "PER_MONTH": "/ month",
     "PLUS_TAX": "+ tax",
     "FEATURE_TRIAL": "{{days}}-day free trial — full access, cancel anytime",
     "FEATURE_CANCEL": "Cancel during the trial with no charge",
-    "FEATURE_ALL": "Orders, tables, reservations, and kitchen tools included",
+    "FEATURE_ALL": "Reservations, delivery, reports, and more Pro tools",
     "START_TRIAL": "Start {{days}}-day free trial",
     "SUBSCRIBE": "Subscribe now",
     "ALREADY_ACCESS": "Your subscription is active.",

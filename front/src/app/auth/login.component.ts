@@ -779,19 +779,7 @@ export class LoginComponent implements OnInit {
     } else if (user?.provider_id != null) {
       void this.router.navigate(['/provider']);
     } else if (user?.tenant_id != null) {
-      this.api.getSaasSubscription().subscribe({
-        next: (sub) => {
-          if (sub.enabled && !sub.has_access) {
-            this.loading.set(false);
-            void this.router.navigate(['/paywall']);
-          } else {
-            this.navigateStaffHome(user);
-          }
-        },
-        error: () => {
-          this.navigateStaffHome(user);
-        },
-      });
+      this.navigateStaffHome(user);
     } else {
       this.loading.set(false);
       void this.router.navigate([this.homePathForUser(user)]);

@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './auth/auth.guard';
+import { planFeatureGuard } from './auth/plan-feature.guard';
 import {
   roleGuard,
   adminGuard,
@@ -178,8 +179,8 @@ export const routes: Routes = [
   { path: 'loyalty', pathMatch: 'full', loadComponent: () => import('./loyalty-public/loyalty-public.component').then(m => m.LoyaltyPublicComponent) },
   { path: 'loyalty/:tenantId', loadComponent: () => import('./loyalty-public/loyalty-public.component').then(m => m.LoyaltyPublicComponent) },
   // Staff reservations (must be before 'reservation' so /reservations matches here, not the public route)
-  { path: 'reservations', canActivate: [authGuard, uiModuleGuard('reservations'), reservationAccessGuard], loadComponent: () => import('./reservations/reservations.component').then(m => m.ReservationsComponent) },
-  { path: 'guest-feedback', canActivate: [authGuard, uiModuleGuard('reservations'), reservationAccessGuard], loadComponent: () => import('./guest-feedback/guest-feedback.component').then(m => m.GuestFeedbackComponent) },
+  { path: 'reservations', canActivate: [authGuard, uiModuleGuard('reservations'), reservationAccessGuard, planFeatureGuard('reservations')], loadComponent: () => import('./reservations/reservations.component').then(m => m.ReservationsComponent) },
+  { path: 'guest-feedback', canActivate: [authGuard, uiModuleGuard('reservations'), reservationAccessGuard, planFeatureGuard('guest_feedback')], loadComponent: () => import('./guest-feedback/guest-feedback.component').then(m => m.GuestFeedbackComponent) },
   {
     path: 'staff/careers',
     canActivate: [authGuard, ownerGuard],
@@ -195,13 +196,13 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./catalog-inventory-hub/catalog-inventory-hub.component').then((m) => m.CatalogInventoryHubComponent),
   },
-  { path: 'my-shift', canActivate: [authGuard], loadComponent: () => import('./my-shift/my-shift.component').then(m => m.MyShiftComponent) },
+  { path: 'my-shift', canActivate: [authGuard, planFeatureGuard('shift_planning')], loadComponent: () => import('./my-shift/my-shift.component').then(m => m.MyShiftComponent) },
   // Talk to POS (#344): staff voice/text navigation shortcuts (no mutations)
   { path: 'talk', canActivate: [authGuard], loadComponent: () => import('./talk/talk.component').then(m => m.TalkComponent) },
 
   // Products - all roles can view, but editing is handled in component
   { path: 'products', canActivate: [authGuard], loadComponent: () => import('./products/products.component').then(m => m.ProductsComponent) },
-  { path: 'catalog', canActivate: [authGuard, uiModuleGuard('providers')], loadComponent: () => import('./catalog/catalog.component').then(m => m.CatalogComponent) },
+  { path: 'catalog', canActivate: [authGuard, uiModuleGuard('providers'), planFeatureGuard('supplier_catalog')], loadComponent: () => import('./catalog/catalog.component').then(m => m.CatalogComponent) },
 
   // Register `tables/canvas` before `tables` (prefix matching would otherwise match `/tables/canvas` as `/tables`).
   {
@@ -221,7 +222,7 @@ export const routes: Routes = [
   // Staff orders (list and manage orders)
   { path: 'staff/orders', canActivate: [authGuard, orderAccessGuard], loadComponent: () => import('./orders/orders.component').then(m => m.OrdersComponent) },
   // Billing customers (Factura)
-  { path: 'customers', canActivate: [authGuard, orderAccessGuard], loadComponent: () => import('./customers/customers.component').then(m => m.CustomersComponent) },
+  { path: 'customers', canActivate: [authGuard, orderAccessGuard, planFeatureGuard('customer_invoices')], loadComponent: () => import('./customers/customers.component').then(m => m.CustomersComponent) },
   // Kitchen display (cocina: main course) and Bar display (beverages only) - same component, filtered by category
   { path: 'kitchen', canActivate: [authGuard, uiModuleGuard('kitchen_bar'), orderAccessGuard], loadComponent: () => import('./kitchen-display/kitchen-display.component').then(m => m.KitchenDisplayComponent), data: { view: 'kitchen' } },
   { path: 'bar', canActivate: [authGuard, uiModuleGuard('kitchen_bar'), orderAccessGuard], loadComponent: () => import('./kitchen-display/kitchen-display.component').then(m => m.KitchenDisplayComponent), data: { view: 'bar' } },
@@ -240,20 +241,20 @@ export const routes: Routes = [
   { path: 'users', canActivate: [authGuard, adminGuard, uiModuleGuard('users')], loadComponent: () => import('./users/users.component').then(m => m.UsersComponent) },
   {
     path: 'contracts',
-    canActivate: [authGuard, uiModuleGuard('contracts'), permissionGuard('staff_contract:read')],
+    canActivate: [authGuard, uiModuleGuard('contracts'), permissionGuard('staff_contract:read'), planFeatureGuard('staff_contracts')],
     loadComponent: () => import('./staff-contracts/staff-contracts.component').then(m => m.StaffContractsComponent),
   },
 
   // Inventory module (lazy loaded) - admin only
-  { path: 'inventory', canActivate: [authGuard, adminGuard, uiModuleGuard('inventory')], loadChildren: () => import('./inventory/inventory.routes').then(m => m.INVENTORY_ROUTES) },
+  { path: 'inventory', canActivate: [authGuard, adminGuard, uiModuleGuard('inventory'), planFeatureGuard('inventory')], loadChildren: () => import('./inventory/inventory.routes').then(m => m.INVENTORY_ROUTES) },
 
   // Reports (sales / revenue) - owner, admin, accountant (report:read)
-  { path: 'reports', canActivate: [authGuard, permissionGuard('report:read')], loadComponent: () => import('./reports/reports.component').then(m => m.ReportsComponent) },
+  { path: 'reports', canActivate: [authGuard, permissionGuard('report:read'), planFeatureGuard('sales_reports')], loadComponent: () => import('./reports/reports.component').then(m => m.ReportsComponent) },
 
   // Working plan (shift schedule) - all staff can add/edit; owner sees '*' when updated by others
   // pathMatch full + guard: redirect to /working-plan/week or /working-plan/calendar (guard runs first; loadComponent satisfies route config)
-  { path: 'working-plan', pathMatch: 'full', canActivate: [authGuard, uiModuleGuard('working_plan'), scheduleGuard, workingPlanViewRedirectGuard], loadComponent: () => import('./working-plan/working-plan.component').then(m => m.WorkingPlanComponent) },
-  { path: 'working-plan/:view', canActivate: [authGuard, uiModuleGuard('working_plan'), scheduleGuard], loadComponent: () => import('./working-plan/working-plan.component').then(m => m.WorkingPlanComponent) },
+  { path: 'working-plan', pathMatch: 'full', canActivate: [authGuard, uiModuleGuard('working_plan'), scheduleGuard, planFeatureGuard('shift_planning'), workingPlanViewRedirectGuard], loadComponent: () => import('./working-plan/working-plan.component').then(m => m.WorkingPlanComponent) },
+  { path: 'working-plan/:view', canActivate: [authGuard, uiModuleGuard('working_plan'), scheduleGuard, planFeatureGuard('shift_planning')], loadComponent: () => import('./working-plan/working-plan.component').then(m => m.WorkingPlanComponent) },
 
   // Slug-first guest booking (#415): after all fixed segments so /working-plan/book etc. stay reserved
   {

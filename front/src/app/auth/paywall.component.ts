@@ -41,7 +41,7 @@ import { LanguagePickerComponent } from '../shared/language-picker.component';
           }
 
           <div class="cta-stack">
-            @if (!s.has_access) {
+            @if (s.effective_plan !== 'pro' && canManagePlan()) {
               <button
                 type="button"
                 class="btn-primary"
@@ -62,10 +62,10 @@ import { LanguagePickerComponent } from '../shared/language-picker.component';
                   {{ 'PAYWALL.SUBSCRIBE' | translate }}
                 </button>
               }
-            } @else {
+            } @else if (s.effective_plan === 'pro' || (s.effective_plan == null && s.has_access)) {
               <p class="success" data-testid="paywall-unlocked">{{ 'PAYWALL.ALREADY_ACCESS' | translate }}</p>
-              <a routerLink="/dashboard" class="btn-primary btn-link">{{ 'PAYWALL.GO_DASHBOARD' | translate }}</a>
             }
+            <a routerLink="/dashboard" class="btn-secondary btn-link">{{ 'PAYWALL.GO_DASHBOARD' | translate }}</a>
           </div>
         }
 
@@ -228,6 +228,10 @@ export class PaywallComponent implements OnInit {
   busy = signal(false);
   error = signal('');
   sub = signal<SaasSubscription | null>(null);
+
+  canManagePlan(): boolean {
+    return ['owner', 'admin'].includes(String(this.api.getCurrentUser()?.role || '').toLowerCase());
+  }
 
   ngOnInit(): void {
     const sessionId = this.route.snapshot.queryParamMap.get('session_id');

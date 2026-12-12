@@ -103,6 +103,7 @@
     "EMAIL_DOMAIN_NOT_ALLOWED": "Aquest domini de correu no està permès per registrar-se."
   },
   "NAV": {
+    "PRO": "Pro",
     "HOME": "Inici",
     "DASHBOARD": "Tauler",
     "ORDERS": "Comandes",
@@ -774,13 +775,13 @@
     "EMAIL_DOMAIN_NOT_ALLOWED": "No es poden usar dominis de correu d'exemple ni altres reservats per registrar-se."
   },
   "PAYWALL": {
-    "TITLE": "Tria un pla per continuar",
-    "LEAD": "El compte del restaurant està a punt. Inicia una prova gratuïta o subscriu-te per desbloquejar l'app del personal.",
+    "TITLE": "Passar a Pro",
+    "LEAD": "El servei de taules gratuït continua disponible. Passa a Pro per accedir a més eines.",
     "PER_MONTH": "/ mes",
     "PLUS_TAX": "+ IVA",
     "FEATURE_TRIAL": "Prova gratuïta de {{days}} dies — accés complet, cancel·la quan vulguis",
     "FEATURE_CANCEL": "Cancel·la durant la prova sense càrrec",
-    "FEATURE_ALL": "Inclou comandes, taules, reserves i cuina",
+    "FEATURE_ALL": "Reserves, repartiment, informes i més eines Pro",
     "START_TRIAL": "Començar prova de {{days}} dies",
     "SUBSCRIBE": "Subscriu-te ara",
     "ALREADY_ACCESS": "La teva subscripció està activa.",

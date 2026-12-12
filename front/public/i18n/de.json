@@ -103,6 +103,7 @@
     "EMAIL_DOMAIN_NOT_ALLOWED": "Diese E-Mail-Domain ist für die Registrierung nicht erlaubt."
   },
   "NAV": {
+    "PRO": "Pro",
     "HOME": "Startseite",
     "DASHBOARD": "Übersicht",
     "ORDERS": "Bestellungen",
@@ -3454,13 +3455,13 @@
     "INVALID_EMAIL": "Gültige E-Mail eingeben"
   },
   "PAYWALL": {
-    "TITLE": "Wähle einen Plan, um fortzufahren",
-    "LEAD": "Dein Restaurant-Konto ist bereit. Starte eine kostenlose Testphase oder abonniere, um die Mitarbeiter-App freizuschalten.",
+    "TITLE": "Auf Pro upgraden",
+    "LEAD": "Der kostenlose Tischservice bleibt verfügbar. Mit Pro schalten Sie weitere Funktionen frei.",
     "PER_MONTH": "/ Monat",
     "PLUS_TAX": "+ MwSt.",
     "FEATURE_TRIAL": "{{days}} Tage kostenlos testen — voller Zugriff, jederzeit kündbar",
     "FEATURE_CANCEL": "Während der Testphase ohne Kosten kündigen",
-    "FEATURE_ALL": "Bestellungen, Tische, Reservierungen und Küche inklusive",
+    "FEATURE_ALL": "Reservierungen, Lieferung, Berichte und weitere Pro-Funktionen",
     "START_TRIAL": "{{days}}-Tage-Test starten",
     "SUBSCRIBE": "Jetzt abonnieren",
     "ALREADY_ACCESS": "Dein Abo ist aktiv.",

@@ -103,6 +103,7 @@
     "EMAIL_DOMAIN_NOT_ALLOWED": "Ce domaine e-mail n'est pas autorisé pour l'inscription."
   },
   "NAV": {
+    "PRO": "Pro",
     "HOME": "Accueil",
     "DASHBOARD": "Tableau de bord",
     "ORDERS": "Commandes",
@@ -3454,13 +3455,13 @@
     "INVALID_EMAIL": "Saisissez un e-mail valide"
   },
   "PAYWALL": {
-    "TITLE": "Choisissez une offre pour continuer",
-    "LEAD": "Votre compte restaurant est prêt. Démarrez un essai gratuit ou abonnez-vous pour débloquer l'app équipe.",
+    "TITLE": "Passer à Pro",
+    "LEAD": "Le service à table gratuit reste disponible. Passez à Pro pour accéder aux outils supplémentaires.",
     "PER_MONTH": "/ mois",
     "PLUS_TAX": "+ taxes",
     "FEATURE_TRIAL": "Essai gratuit de {{days}} jours — accès complet, résiliable à tout moment",
     "FEATURE_CANCEL": "Résiliez pendant l'essai sans frais",
-    "FEATURE_ALL": "Commandes, tables, réservations et cuisine inclus",
+    "FEATURE_ALL": "Réservations, livraison, rapports et autres outils Pro",
     "START_TRIAL": "Démarrer l'essai de {{days}} jours",
     "SUBSCRIBE": "S'abonner maintenant",
     "ALREADY_ACCESS": "Votre abonnement est actif.",

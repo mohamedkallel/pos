@@ -337,6 +337,14 @@ export interface SaasPlanTier {
 }
 
 /** Platform SaaS subscription / hard paywall (issue #296) */
+export type SaasCapability =
+  | 'menu' | 'table_service' | 'core_staff' | 'basic_settlement'
+  | 'reservations' | 'waiting_list' | 'delivery' | 'loyalty'
+  | 'promotions' | 'newsletter' | 'inventory' | 'sales_reports'
+  | 'shift_planning' | 'guest_feedback' | 'split_bill' | 'joined_tables'
+  | 'customer_invoices' | 'staff_contracts' | 'restaurant_groups'
+  | 'supplier_catalog' | 'online_payments';
+
 export interface SaasSubscription {
   enabled: boolean;
   trial_days: number;
@@ -347,6 +355,9 @@ export interface SaasSubscription {
   plans?: SaasPlanTier[];
   status?: string;
   has_access?: boolean;
+  effective_plan?: 'free' | 'pro';
+  entitlements?: Partial<Record<SaasCapability, boolean>>;
+  feature_enforcement_enabled?: boolean;
   trial_ends_at?: string | null;
   subscription_ends_at?: string | null;
 }
@@ -2657,6 +2668,8 @@ export class ApiService {
   private tenantUiModulesResolved = signal(false);
   /** Effective flags after GET /tenant/settings (defaults all true). */
   tenantUiModules = signal<Record<TenantUiModuleKey, boolean>>({ ...DEFAULT_TENANT_UI_MODULES });
+  /** Effective plan and entitlements from the server; cleared on logout. */
+  saasSubscription = signal<SaasSubscription | null>(null);
   /** Tenant `name` from settings (staff sidebar branding); cleared on logout. */
   tenantDisplayName = signal<string | null>(null);
   /** Staff login / brand home landing (#510); default dashboard. */
@@ -2781,11 +2794,21 @@ export class ApiService {
   }
 
   getSaasSubscription(): Observable<SaasSubscription> {
-    return this.http.get<SaasSubscription>(`${this.apiUrl}/saas/subscription`);
+    return this.http.get<SaasSubscription>(`${this.apiUrl}/saas/subscription`).pipe(
+      tap((subscription) => this.saasSubscription.set(subscription)),
+    );
+  }
+
+  isPlanLocked(capability: SaasCapability): boolean {
+    const subscription = this.saasSubscription();
+    return !!subscription?.feature_enforcement_enabled &&
+      subscription.entitlements?.[capability] === false;
   }
 
   startSaasTrial(): Observable<SaasSubscription> {
-    return this.http.post<SaasSubscription>(`${this.apiUrl}/saas/start-trial`, {});
+    return this.http.post<SaasSubscription>(`${this.apiUrl}/saas/start-trial`, {}).pipe(
+      tap((subscription) => this.saasSubscription.set(subscription)),
+    );
   }
 
   createSaasCheckoutSession(successUrl: string, cancelUrl: string): Observable<{ url: string }> {
@@ -2798,7 +2821,7 @@ export class ApiService {
   confirmSaasCheckout(sessionId: string): Observable<SaasSubscription> {
     return this.http.post<SaasSubscription>(`${this.apiUrl}/saas/confirm-checkout`, {
       session_id: sessionId,
-    });
+    }).pipe(tap((subscription) => this.saasSubscription.set(subscription)));
   }
 
   /** Self-hosted login CAPTCHA challenge (#452). */
@@ -3059,6 +3082,7 @@ export class ApiService {
   /** Clears local state immediately and returns an Observable that completes when the server has processed logout. Callers should navigate after subscribe. */
   logout(): Observable<unknown> {
     this.userSubject.next(null);
+    this.saasSubscription.set(null);
     this.tenantUiModulesResolved.set(false);
     this.tenantUiModules.set({ ...DEFAULT_TENANT_UI_MODULES });
     this.tenantDisplayName.set(null);
