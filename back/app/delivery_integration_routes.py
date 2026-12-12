@@ -17,9 +17,10 @@ from app.delivery_adapters import PROVIDER_REGISTRY, get_adapter
 from app.delivery_credentials import decrypt_credentials_json, encrypt_credentials_json
 from app.delivery_order_service import create_order_from_delivery_payload
 from app.permissions import Permission, require_permission
+from app.plan_entitlements import require_entitlement, require_plan_capability
 from app.rate_limits import public_menu_ip_limit
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_plan_capability("delivery"))])
 public_router = APIRouter()
 
 
@@ -338,6 +339,8 @@ def ingest_delivery_webhook(
     ).first()
     if not row:
         raise HTTPException(status_code=404, detail="Unknown webhook")
+
+    require_entitlement(session, row.tenant_id, "delivery")
 
     if not row.enabled:
         raise HTTPException(status_code=503, detail="Integration disabled")

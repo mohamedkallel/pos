@@ -158,7 +158,12 @@ from .tenant_currency import (
     sync_tenant_currency_symbol_from_code,
 )
 from . import restaurant_groups as rg
-from .plan_entitlements import require_plan_capability
+from .plan_entitlements import (
+    feature_enforcement_enabled,
+    require_entitlement,
+    require_plan_capability,
+    tenant_has_entitlement,
+)
 from . import branch_fulfillment as hub_ff
 from . import loyalty_service as loyalty_svc
 from . import loyalty_wallet
@@ -1389,6 +1394,7 @@ def _resolve_guest_payment_order(
         ).first()
         if not order or order.deleted_at is not None:
             raise HTTPException(status_code=404, detail="Order not found")
+        require_entitlement(session, order.tenant_id, "online_payments")
         return order, table, table.name or "Table"
 
     order = session.exec(
@@ -1403,6 +1409,7 @@ def _resolve_guest_payment_order(
         raise HTTPException(status_code=404, detail="Order not found")
     if not _verify_public_delivery_order_token(order.id, order.tenant_id, pot or ""):
         raise HTTPException(status_code=404, detail="Order not found")
+    require_entitlement(session, order.tenant_id, "online_payments")
     return order, None, "Satisfecho Delivery"
 
 
@@ -1704,6 +1711,7 @@ def get_public_satisfecho_delivery_config(
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant not found")
+    require_entitlement(session, tenant_id, "delivery")
     from app.delivery_order_service import (
         parse_delivery_postal_codes,
         tenant_delivery_fee_cents,
@@ -1757,6 +1765,7 @@ def get_public_delivery_order_status(
         order.id, order.tenant_id, (public_order_token or "").strip()
     ):
         raise HTTPException(status_code=404, detail="Order not found")
+    require_entitlement(session, order.tenant_id, "delivery")
 
     items = session.exec(
         select(models.OrderItem).where(models.OrderItem.order_id == order.id)
@@ -1808,6 +1817,7 @@ def create_public_satisfecho_delivery_order(
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant not found")
+    require_entitlement(session, tenant_id, "delivery")
     if not body.items:
         raise HTTPException(status_code=400, detail="Order must have at least one item")
     address = (body.delivery_address or "").strip()
@@ -4688,7 +4698,7 @@ def list_users(
     ]
 
 
-@app.get("/users/couriers")
+@app.get("/users/couriers", dependencies=[Depends(require_plan_capability("delivery"))])
 def list_courier_users(
     current_user: Annotated[models.User, Depends(require_permission(Permission.ORDER_READ))],
     session: Session = Depends(get_session),
@@ -4721,6 +4731,9 @@ def create_user(
 ) -> models.UserResponse:
     """Create a new user in the tenant."""
     from .permissions import can_manage_user
+
+    if user_data.role == models.UserRole.courier:
+        require_entitlement(session, current_user.tenant_id, "delivery")
     
     # Check if current user can create users with the specified role
     if not can_manage_user(current_user, user_data.role):
@@ -4816,6 +4829,8 @@ def update_user(
     role_changed_from: str | None = None
     role_changed_to: str | None = None
     if user_data.role is not None and user_data.role != target_user.role:
+        if user_data.role == models.UserRole.courier:
+            require_entitlement(session, current_user.tenant_id, "delivery")
         # Verify can assign this role
         if not can_manage_user(current_user, user_data.role):
             raise HTTPException(
@@ -5217,6 +5232,21 @@ def update_tenant_settings(
 
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant not found")
+
+    requested_fields = tenant_update.model_fields_set
+    if requested_fields & {
+        "stripe_secret_key",
+        "stripe_publishable_key",
+        "revolut_merchant_secret",
+        "stripe_crypto_enabled",
+    }:
+        require_entitlement(session, tenant.id, "online_payments")
+    if requested_fields & {
+        "delivery_fee_cents",
+        "delivery_radius_meters",
+        "delivery_postal_codes",
+    }:
+        require_entitlement(session, tenant.id, "delivery")
 
     cash_before = tenant_activity_svc.snapshot_cash_settings(tenant)
 
@@ -8518,7 +8548,7 @@ def provider_update_me(
 # ============ COURIER PORTAL (courier-scoped auth) ============
 
 
-@app.get("/courier/me")
+@app.get("/courier/me", dependencies=[Depends(require_plan_capability("delivery"))])
 def courier_me(
     current_user: Annotated[models.User, Depends(security.get_current_courier_user)],
     session: Session = Depends(get_session),
@@ -8739,7 +8769,7 @@ def _serialize_courier_order_detail(
     return detail
 
 
-@app.get("/courier/orders")
+@app.get("/courier/orders", dependencies=[Depends(require_plan_capability("delivery"))])
 def courier_list_orders(
     current_user: Annotated[models.User, Depends(security.get_current_courier_user)],
     session: Session = Depends(get_session),
@@ -8768,7 +8798,7 @@ def courier_list_orders(
     return result
 
 
-@app.get("/courier/orders/{order_id}")
+@app.get("/courier/orders/{order_id}", dependencies=[Depends(require_plan_capability("delivery"))])
 def courier_get_order(
     order_id: int,
     current_user: Annotated[models.User, Depends(security.get_current_courier_user)],
@@ -8794,7 +8824,7 @@ def courier_get_order(
     return detail
 
 
-@app.post("/courier/orders/{order_id}/actions")
+@app.post("/courier/orders/{order_id}/actions", dependencies=[Depends(require_plan_capability("delivery"))])
 def courier_order_action(
     order_id: int,
     body: models.CourierOrderAction,
@@ -15132,6 +15162,10 @@ def _public_menu_payment_options(tenant: models.Tenant | None) -> dict:
     checkout_supported = bool(
         tenant and _online_checkout_currency_supported(_checkout_currency(tenant))
     )
+    if tenant and feature_enforcement_enabled():
+        checkout_supported = checkout_supported and tenant_has_entitlement(
+            tenant, "online_payments"
+        )
     stripe_ok = bool(
         checkout_supported
         and tenant
@@ -16567,7 +16601,7 @@ def create_offline_cash_order_endpoint(
     }
 
 
-@app.post("/orders/satisfecho-delivery")
+@app.post("/orders/satisfecho-delivery", dependencies=[Depends(require_plan_capability("delivery"))])
 def create_satisfecho_delivery_order_endpoint(
     body: models.SatisfechoDeliveryOrderCreate,
     current_user: Annotated[models.User, Depends(require_permission(Permission.ORDER_UPDATE_STATUS))],
@@ -16629,7 +16663,7 @@ def create_satisfecho_delivery_order_endpoint(
     }
 
 
-@app.put("/orders/{order_id}/delivery")
+@app.put("/orders/{order_id}/delivery", dependencies=[Depends(require_plan_capability("delivery"))])
 def update_order_delivery(
     order_id: int,
     body: models.OrderDeliveryUpdate,
