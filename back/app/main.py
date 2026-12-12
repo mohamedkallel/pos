@@ -4420,7 +4420,7 @@ def _require_tenant_staff_for_work_session(user: models.User) -> None:
         )
 
 
-@app.get("/users/me/clock-qr-status")
+@app.get("/users/me/clock-qr-status", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def get_my_clock_qr_status(
     current_user: Annotated[models.User, Depends(security.get_current_user)],
     session: Session = Depends(get_session),
@@ -4437,7 +4437,7 @@ def get_my_clock_qr_status(
     }
 
 
-@app.get("/users/me/work-session")
+@app.get("/users/me/work-session", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def get_my_open_work_session(
     current_user: Annotated[models.User, Depends(security.get_current_user)],
     session: Session = Depends(get_session),
@@ -4456,7 +4456,7 @@ def get_my_open_work_session(
     return serialize_work_session(open_row, name, session=session)
 
 
-@app.post("/users/me/work-session/start")
+@app.post("/users/me/work-session/start", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def start_my_work_session(
     request: Request,
     current_user: Annotated[models.User, Depends(security.get_current_user)],
@@ -4505,7 +4505,7 @@ def start_my_work_session(
     return serialize_work_session(ws, name, session=session)
 
 
-@app.post("/users/me/work-session/end")
+@app.post("/users/me/work-session/end", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def end_my_work_session(
     request: Request,
     current_user: Annotated[models.User, Depends(security.get_current_user)],
@@ -4544,7 +4544,7 @@ def end_my_work_session(
     return serialize_work_session(open_row, name, session=session)
 
 
-@app.post("/users/me/work-session/break/start")
+@app.post("/users/me/work-session/break/start", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def start_my_work_session_break(
     request: Request,
     current_user: Annotated[models.User, Depends(security.get_current_user)],
@@ -4584,7 +4584,7 @@ def start_my_work_session_break(
     return serialize_work_session(open_row, name, session=session)
 
 
-@app.post("/users/me/work-session/break/end")
+@app.post("/users/me/work-session/break/end", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def end_my_work_session_break(
     request: Request,
     current_user: Annotated[models.User, Depends(security.get_current_user)],
@@ -4634,7 +4634,7 @@ def end_my_work_session_break(
     return serialize_work_session(open_row, name, session=session)
 
 
-@app.get("/users/me/work-sessions")
+@app.get("/users/me/work-sessions", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def list_my_work_sessions(
     current_user: Annotated[models.User, Depends(security.get_current_user)],
     session: Session = Depends(get_session),
@@ -6175,7 +6175,7 @@ async def tenant_settings_test_reservation_confirmation_email(
     return {"ok": True, "to_email": to_email}
 
 
-@app.post("/tenant/settings/clock-qr/regenerate")
+@app.post("/tenant/settings/clock-qr/regenerate", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def regenerate_tenant_clock_qr(
     current_user: Annotated[models.User, Depends(require_permission(Permission.SETTINGS_UPDATE))],
     session: Session = Depends(get_session),
@@ -6194,7 +6194,7 @@ def regenerate_tenant_clock_qr(
     return {"token": token, "clock_qr_active": True, "clock_qr_downloadable": True}
 
 
-@app.get("/tenant/settings/clock-qr/token")
+@app.get("/tenant/settings/clock-qr/token", dependencies=[Depends(require_plan_capability("shift_planning"))])
 @limiter.limit(
     f"{getattr(settings, 'rate_limit_admin_per_minute', 30)}/minute",
     key_func=_rate_limit_key_user,
@@ -6222,7 +6222,7 @@ def get_tenant_clock_qr_token(
     return {"token": plain, "clock_qr_active": True, "clock_qr_downloadable": True}
 
 
-@app.delete("/tenant/settings/clock-qr")
+@app.delete("/tenant/settings/clock-qr", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def disable_tenant_clock_qr(
     current_user: Annotated[models.User, Depends(require_permission(Permission.SETTINGS_UPDATE))],
     session: Session = Depends(get_session),
@@ -9731,7 +9731,7 @@ def _mark_working_plan_seen_by_owner(session: Session, tenant_id: int) -> None:
         session.add(tenant)
 
 
-@app.get("/schedule/notification")
+@app.get("/schedule/notification", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def schedule_notification(
     current_user: Annotated[models.User, Depends(security.get_current_user)],
     session: Session = Depends(get_session),
@@ -9747,7 +9747,7 @@ def schedule_notification(
     return {"has_updates": tenant.working_plan_updated_at > tenant.working_plan_owner_seen_at}
 
 
-@app.get("/schedule")
+@app.get("/schedule", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def list_schedule(
     current_user: Annotated[models.User, Depends(require_permission(Permission.SCHEDULE_READ))],
     session: Session = Depends(get_session),
@@ -9803,7 +9803,7 @@ def _require_schedule_shift_access(actor: models.User, shift_user_id: int) -> No
         raise HTTPException(status_code=403, detail="Permission denied")
 
 
-@app.get("/schedule/export")
+@app.get("/schedule/export", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def export_schedule_month(
     current_user: Annotated[models.User, Depends(require_permission(Permission.SCHEDULE_READ))],
     session: Session = Depends(get_session),
@@ -9901,7 +9901,7 @@ def export_schedule_month(
     )
 
 
-@app.get("/schedule/plan-users", response_model=list[models.UserResponse])
+@app.get("/schedule/plan-users", response_model=list[models.UserResponse], dependencies=[Depends(require_plan_capability("shift_planning"))])
 def list_schedule_plan_users(
     current_user: Annotated[models.User, Depends(require_permission(Permission.SCHEDULE_READ))],
     session: Session = Depends(get_session),
@@ -10026,7 +10026,7 @@ def _week_start_monday(d: date) -> date:
     return d - timedelta(days=d.weekday())
 
 
-@app.post("/schedule/copy-week")
+@app.post("/schedule/copy-week", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def copy_schedule_week(
     body: models.ShiftWeekCopy,
     current_user: Annotated[models.User, Depends(require_permission(Permission.SCHEDULE_WRITE))],
@@ -10088,7 +10088,7 @@ def copy_schedule_week(
     return {"created_count": created_count, "skipped_existing_count": skipped_existing_count}
 
 
-@app.get("/schedule/planned-vs-actual")
+@app.get("/schedule/planned-vs-actual", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def schedule_planned_vs_actual(
     current_user: Annotated[models.User, Depends(require_permission(Permission.SCHEDULE_READ))],
     session: Session = Depends(get_session),
@@ -10123,7 +10123,7 @@ def schedule_planned_vs_actual(
     return {"rows": out_rows}
 
 
-@app.get("/schedule/planned-vs-actual/export")
+@app.get("/schedule/planned-vs-actual/export", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def export_schedule_planned_vs_actual(
     current_user: Annotated[models.User, Depends(require_permission(Permission.SCHEDULE_READ))],
     session: Session = Depends(get_session),
@@ -10210,7 +10210,7 @@ def export_schedule_planned_vs_actual(
     )
 
 
-@app.get("/schedule/compliance-summary")
+@app.get("/schedule/compliance-summary", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def schedule_compliance_summary(
     current_user: Annotated[models.User, Depends(require_permission(Permission.SCHEDULE_READ))],
     session: Session = Depends(get_session),
@@ -10350,7 +10350,7 @@ def schedule_compliance_summary(
     }
 
 
-@app.get("/schedule/{shift_id}")
+@app.get("/schedule/{shift_id}", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def get_shift(
     shift_id: int,
     current_user: Annotated[models.User, Depends(require_permission(Permission.SCHEDULE_READ))],
@@ -10371,7 +10371,7 @@ def get_shift(
     return _shift_to_dict(shift, user_name, user_role)
 
 
-@app.post("/schedule")
+@app.post("/schedule", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def create_shift(
     body: models.ShiftCreate,
     current_user: Annotated[models.User, Depends(require_permission(Permission.SCHEDULE_WRITE))],
@@ -10421,7 +10421,7 @@ def _date_to_js_weekday(d: date) -> int:
     return (d.weekday() + 1) % 7
 
 
-@app.post("/schedule/bulk")
+@app.post("/schedule/bulk", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def create_shifts_bulk(
     body: models.ShiftBulkCreate,
     current_user: Annotated[models.User, Depends(require_permission(Permission.SCHEDULE_WRITE))],
@@ -10508,7 +10508,7 @@ def create_shifts_bulk(
     }
 
 
-@app.put("/schedule/{shift_id}")
+@app.put("/schedule/{shift_id}", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def update_shift(
     shift_id: int,
     body: models.ShiftUpdate,
@@ -10569,7 +10569,7 @@ def update_shift(
     return _shift_to_dict(shift, user_name, user_role)
 
 
-@app.delete("/schedule/{shift_id}")
+@app.delete("/schedule/{shift_id}", dependencies=[Depends(require_plan_capability("shift_planning"))])
 def delete_shift(
     shift_id: int,
     current_user: Annotated[models.User, Depends(require_permission(Permission.SCHEDULE_WRITE))],

@@ -46,6 +46,8 @@ class TestPlanOperationsRoutes(PgClientTestCase):
             ("/reports/sales?from_date=2026-12-01&to_date=2026-12-12", "sales_reports"),
             ("/reports/work-sessions?from_date=2026-12-01&to_date=2026-12-12", "shift_planning"),
             ("/reports/attendance-excel?year=2026&month=12", "shift_planning"),
+            ("/schedule", "shift_planning"),
+            ("/users/me/work-session", "shift_planning"),
             ("/staff-contracts", "staff_contracts"),
             ("/staff-contract-templates", "staff_contracts"),
             ("/restaurant-group", "restaurant_groups"),
