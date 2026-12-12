@@ -23,6 +23,7 @@ from .security import get_current_user
 from . import models
 from .permissions import Permission, require_permission
 from .rate_limits import admin_user_limit
+from .plan_entitlements import require_plan_capability
 from .inventory_models import (
     InventoryBatch,
     InventoryCategory,
@@ -69,7 +70,7 @@ from .inventory_service import (
 )
 
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_plan_capability("inventory"))])
 
 
 def _require_tenant_supplier(session: Session, supplier_id: int, tenant_id: int) -> Supplier:

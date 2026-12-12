@@ -15,10 +15,11 @@ from . import models
 from .db import get_session
 from .permissions import Permission, require_permission
 from .rate_limits import admin_user_limit
+from .plan_entitlements import require_plan_capability
 from .registro_horario_excel import build_registro_horario_xlsx_bytes
 from .work_session_serialization import _total_break_seconds
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_plan_capability("shift_planning"))])
 
 @router.get("/attendance-excel")
 @admin_user_limit()

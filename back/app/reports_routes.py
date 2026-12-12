@@ -19,6 +19,7 @@ from . import models
 from .db import get_session
 from .permissions import Permission, require_permission
 from .rate_limits import admin_user_limit
+from .plan_entitlements import require_plan_capability
 from .report_export_i18n import report_export_labels
 from .security import get_current_user
 from .work_session_serialization import serialize_work_session
@@ -511,7 +512,7 @@ def _build_report_payload(tenant_id: int, session: Session, from_date: date, to_
     }
 
 
-@router.get("/sales")
+@router.get("/sales", dependencies=[Depends(require_plan_capability("sales_reports"))])
 @admin_user_limit()
 def get_sales_reports(
     request: Request,
@@ -538,7 +539,7 @@ def _csv_stream(rows: list[dict], keys: list[str], header_row: list[str]) -> byt
     return buf.getvalue().encode("utf-8-sig")
 
 
-@router.get("/export")
+@router.get("/export", dependencies=[Depends(require_plan_capability("sales_reports"))])
 @admin_user_limit()
 def export_report(
     request: Request,
@@ -830,7 +831,7 @@ def export_report(
     )
 
 
-@router.get("/work-sessions")
+@router.get("/work-sessions", dependencies=[Depends(require_plan_capability("shift_planning"))])
 @admin_user_limit()
 def report_work_sessions(
     request: Request,
@@ -878,7 +879,7 @@ class WorkSessionAdjustBody(BaseModel):
     ended_at: datetime | None = None
 
 
-@router.get("/work-sessions/live")
+@router.get("/work-sessions/live", dependencies=[Depends(require_plan_capability("shift_planning"))])
 @admin_user_limit()
 def report_work_sessions_live(
     request: Request,
@@ -905,7 +906,7 @@ def report_work_sessions_live(
     return out
 
 
-@router.post("/work-sessions/{work_session_id}/adjust")
+@router.post("/work-sessions/{work_session_id}/adjust", dependencies=[Depends(require_plan_capability("shift_planning"))])
 @admin_user_limit()
 def adjust_work_session_times(
     request: Request,
