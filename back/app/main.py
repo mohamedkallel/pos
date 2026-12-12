@@ -583,14 +583,15 @@ async def request_context_middleware(request: Request, call_next):
 
 @app.middleware("http")
 async def saas_paywall_middleware(request: Request, call_next):
-    """Block staff APIs for tenants without trial/subscription when SAAS_PAYWALL_ENABLED."""
+    """Keep the legacy gate until every paid route uses capability checks."""
+    from .plan_entitlements import feature_enforcement_enabled
     from .saas_billing import (
         ensure_tenant_saas_access,
         path_is_saas_exempt,
         paywall_enabled,
     )
 
-    if not paywall_enabled() or request.method == "OPTIONS":
+    if feature_enforcement_enabled() or not paywall_enabled() or request.method == "OPTIONS":
         return await call_next(request)
     if path_is_saas_exempt(request.url.path):
         return await call_next(request)

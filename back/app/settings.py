@@ -82,6 +82,11 @@ class Settings(BaseSettings):
         validation_alias="SAAS_PAYWALL_ENABLED",
         description="When true, new tenants must start a trial or paid plan before staff app access",
     )
+    saas_feature_enforcement_enabled: bool = Field(
+        default=False,
+        validation_alias="SAAS_FEATURE_ENFORCEMENT_ENABLED",
+        description="When true, enforce Free/Pro capability checks instead of the legacy broad paywall",
+    )
     saas_trial_days: int = Field(default=14, validation_alias="SAAS_TRIAL_DAYS")
     saas_plan_price_cents: int = Field(
         default=4900,

@@ -14,6 +14,7 @@ from fastapi import HTTPException, status
 from sqlmodel import Session, select
 
 from . import models
+from .plan_entitlements import effective_plan, entitlement_payload, feature_enforcement_enabled
 from .settings import settings
 
 SAAS_STATUS_NONE = "none"
@@ -68,8 +69,8 @@ def paywall_enabled() -> bool:
 
 
 def initial_status_for_new_tenant() -> str:
-    """New tenants need commitment when paywall is on; otherwise grandfather."""
-    return SAAS_STATUS_NONE if paywall_enabled() else SAAS_STATUS_GRANDFATHERED
+    """Every new restaurant starts on Free; historical tenants stay grandfathered."""
+    return SAAS_STATUS_NONE
 
 
 def _aware(dt: datetime | None) -> datetime | None:
@@ -151,6 +152,7 @@ def plan_config() -> dict[str, Any]:
     }
     return {
         "enabled": paywall_enabled(),
+        "feature_enforcement_enabled": feature_enforcement_enabled(),
         "trial_days": trial_days,
         "price_cents": price_cents,
         "currency": currency,
@@ -167,6 +169,8 @@ def subscription_payload(tenant: models.Tenant) -> dict[str, Any]:
         **cfg,
         "status": status_val,
         "has_access": has_access,
+        "effective_plan": effective_plan(tenant),
+        "entitlements": entitlement_payload(tenant),
         "trial_ends_at": tenant.saas_trial_ends_at.isoformat()
         if tenant.saas_trial_ends_at
         else None,
@@ -194,7 +198,7 @@ def start_trial(session: Session, tenant: models.Tenant) -> models.Tenant:
             detail={"code": "trial_already_active", "message": "Trial is already active."},
         )
     # One trial per tenant: do not restart after expiry
-    if tenant.saas_trial_ends_at is not None and status_val == SAAS_STATUS_TRIALING:
+    if tenant.saas_trial_ends_at is not None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={
@@ -403,9 +407,6 @@ def apply_checkout_session_to_tenant(
     if subscription_id:
         tenant.saas_stripe_subscription_id = str(subscription_id)
 
-    # Default optimistic active until we see Subscription details
-    tenant.saas_subscription_status = SAAS_STATUS_ACTIVE
-
     api_key = (secret or settings.stripe_secret_key or "").strip()
     sub_obj = None
     if subscription_id:
@@ -423,6 +424,8 @@ def apply_checkout_session_to_tenant(
     if sub_obj is not None:
         return apply_stripe_subscription_object(session, tenant, sub_obj, commit=True)
 
+    # Keep the prior plan until a verified Subscription object confirms access.
+    # Checkout completion alone cannot establish whether a subscription is active.
     session.add(tenant)
     session.commit()
     session.refresh(tenant)

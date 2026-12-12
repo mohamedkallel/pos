@@ -3,9 +3,10 @@
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import stripe
+import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlmodel import Session
@@ -20,6 +21,7 @@ from app.saas_billing import (
     SAAS_STATUS_NONE,
     SAAS_STATUS_PAST_DUE,
     SAAS_STATUS_TRIALING,
+    apply_checkout_session_to_tenant,
     construct_saas_webhook_event,
     initial_status_for_new_tenant,
     path_is_saas_exempt,
@@ -97,11 +99,35 @@ def test_grandfathered_and_active_trial_allowed():
         assert tenant_has_saas_access(expired) is False
 
 
-def test_initial_status_depends_on_flag():
+def test_initial_status_is_free_independent_of_legacy_flag():
     with patch("app.saas_billing.paywall_enabled", return_value=True):
         assert initial_status_for_new_tenant() == SAAS_STATUS_NONE
     with patch("app.saas_billing.paywall_enabled", return_value=False):
-        assert initial_status_for_new_tenant() == SAAS_STATUS_GRANDFATHERED
+        assert initial_status_for_new_tenant() == SAAS_STATUS_NONE
+
+
+def test_canceled_tenant_cannot_restart_used_trial():
+    tenant = models.Tenant(
+        name="Used trial",
+        saas_subscription_status=SAAS_STATUS_CANCELED,
+        saas_trial_ends_at=datetime.now(timezone.utc) - timedelta(days=1),
+    )
+    with patch("app.saas_billing.paywall_enabled", return_value=True):
+        with pytest.raises(HTTPException) as exc:
+            start_trial(None, tenant)
+    assert exc.value.detail["code"] == "trial_already_used"
+
+
+def test_checkout_without_verified_subscription_does_not_grant_pro():
+    tenant = models.Tenant(id=7, name="Pending checkout", saas_subscription_status=SAAS_STATUS_NONE)
+    fake_session = Mock()
+    checkout = {"customer": "cus_pending", "subscription": "sub_pending"}
+    with patch("app.saas_billing.settings") as mock_settings:
+        mock_settings.stripe_secret_key = ""
+        result = apply_checkout_session_to_tenant(fake_session, tenant, checkout)
+    assert result.saas_subscription_status == SAAS_STATUS_NONE
+    assert result.saas_stripe_subscription_id == "sub_pending"
+    fake_session.commit.assert_called_once()
 
 
 def test_start_trial_persists():
