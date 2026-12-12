@@ -1443,7 +1443,7 @@ def _tenant_stripe_crypto_configured(tenant: models.Tenant | None) -> bool:
     """True when owner enabled crypto and Stripe keys exist (tenant or platform fallback)."""
     if tenant is None or not getattr(tenant, "stripe_crypto_enabled", False):
         return False
-    if not _online_checkout_currency_supported(_checkout_currency(tenant)):
+    if not _online_checkout_available_for_tenant(tenant):
         return False
     secret = (
         (tenant.stripe_secret_key or "").strip()
@@ -1454,6 +1454,13 @@ def _tenant_stripe_crypto_configured(tenant: models.Tenant | None) -> bool:
         or (settings.stripe_publishable_key or "").strip()
     )
     return bool(secret and publishable)
+
+
+def _online_checkout_available_for_tenant(tenant: models.Tenant | None) -> bool:
+    """Apply currency and plan availability to guest-facing payment settings."""
+    if tenant is None or not _online_checkout_currency_supported(_checkout_currency(tenant)):
+        return False
+    return not feature_enforcement_enabled() or tenant_has_entitlement(tenant, "online_payments")
 
 
 def _take_away_table_token(session: Session, tenant_id: int) -> str | None:
@@ -1899,7 +1906,7 @@ def create_public_satisfecho_delivery_order(
     subtotal_cents = sum((item.price_cents or 0) * item.quantity for item in items)
     delivery_fee = order_delivery_fee_cents(order)
     total_cents = subtotal_cents + delivery_fee
-    checkout_supported = _online_checkout_currency_supported(_checkout_currency(tenant))
+    checkout_supported = _online_checkout_available_for_tenant(tenant)
     revolut_configured = checkout_supported and bool(
         (tenant.revolut_merchant_secret and tenant.revolut_merchant_secret.strip())
         or (settings.revolut_merchant_secret and settings.revolut_merchant_secret.strip())
@@ -14891,11 +14898,10 @@ def get_menu(
         )[0],
         "tenant_currency": _menu_cc[1],
         "tenant_stripe_publishable_key": tenant.stripe_publishable_key
-        if tenant and _online_checkout_currency_supported(_checkout_currency(tenant))
+        if _online_checkout_available_for_tenant(tenant)
         else None,
         "tenant_revolut_configured": bool(
-            tenant
-            and _online_checkout_currency_supported(_checkout_currency(tenant))
+            _online_checkout_available_for_tenant(tenant)
             and (
                 (tenant.revolut_merchant_secret and tenant.revolut_merchant_secret.strip())
                 or (settings.revolut_merchant_secret and settings.revolut_merchant_secret.strip())
@@ -14903,7 +14909,7 @@ def get_menu(
         ),
         "tenant_stripe_crypto_configured": _tenant_stripe_crypto_configured(tenant),
         "tenant_immediate_payment_required": tenant.immediate_payment_required
-        if tenant and _online_checkout_currency_supported(_checkout_currency(tenant))
+        if _online_checkout_available_for_tenant(tenant)
         else False,
         "tenant_public_background_color": tenant.public_background_color if tenant else None,
         "tenant_public_primary_color": getattr(tenant, "public_primary_color", None) if tenant else None,
@@ -15159,13 +15165,7 @@ def delete_table_cart_item(
 
 def _public_menu_payment_options(tenant: models.Tenant | None) -> dict:
     """Read-only payment labels for customer-facing display (#434)."""
-    checkout_supported = bool(
-        tenant and _online_checkout_currency_supported(_checkout_currency(tenant))
-    )
-    if tenant and feature_enforcement_enabled():
-        checkout_supported = checkout_supported and tenant_has_entitlement(
-            tenant, "online_payments"
-        )
+    checkout_supported = _online_checkout_available_for_tenant(tenant)
     stripe_ok = bool(
         checkout_supported
         and tenant

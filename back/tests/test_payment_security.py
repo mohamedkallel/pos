@@ -50,6 +50,35 @@ class TestPaymentSecurity(PgClientTestCase):
         self.session.commit()
         self.session.refresh(self.product)
 
+    @patch("app.plan_entitlements.settings.saas_feature_enforcement_enabled", True)
+    def test_free_menu_masks_online_payment_settings(self):
+        self.tenant.saas_subscription_status = "none"
+        self.tenant.stripe_publishable_key = "pk_test_menu"
+        self.tenant.revolut_merchant_secret = "revolut_test_menu"
+        self.tenant.stripe_crypto_enabled = True
+        self.tenant.immediate_payment_required = True
+        self.session.add(self.tenant)
+        self.session.commit()
+
+        menu = self.client.get(f"/menu/{self.table.token}")
+        self.assertEqual(menu.status_code, 200, menu.text)
+        body = menu.json()
+        self.assertIsNone(body["tenant_stripe_publishable_key"])
+        self.assertFalse(body["tenant_revolut_configured"])
+        self.assertFalse(body["tenant_stripe_crypto_configured"])
+        self.assertFalse(body["tenant_immediate_payment_required"])
+
+        self.tenant.saas_subscription_status = "grandfathered"
+        self.session.add(self.tenant)
+        self.session.commit()
+        pro_menu = self.client.get(f"/menu/{self.table.token}")
+        self.assertEqual(pro_menu.status_code, 200, pro_menu.text)
+        pro_body = pro_menu.json()
+        self.assertEqual(pro_body["tenant_stripe_publishable_key"], "pk_test_menu")
+        self.assertTrue(pro_body["tenant_revolut_configured"])
+        self.assertTrue(pro_body["tenant_stripe_crypto_configured"])
+        self.assertTrue(pro_body["tenant_immediate_payment_required"])
+
     def test_stripe_metadata_get_handles_stripeobject_without_dict_get(self):
         """stripe-python 16 StripeObject has no .get; helper must not 500 (#427)."""
         meta = _stripe_metadata(order_id="42", tenant_id="1")

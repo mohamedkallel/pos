@@ -90,6 +90,26 @@ class TestPublicSatisfechoDelivery(PgClientTestCase):
         self.assertEqual(order.session_id, "public_satisfecho_delivery")
         self.assertEqual(order.delivery_fee_cents, 0)
 
+    @patch("app.plan_entitlements.settings.saas_feature_enforcement_enabled", True)
+    def test_public_delivery_payment_flags_follow_plan(self) -> None:
+        self.tenant.saas_subscription_status = "none"
+        self.tenant.revolut_merchant_secret = "revolut_test_public_sd"
+        self.tenant.stripe_crypto_enabled = True
+        self.session.add(self.tenant)
+        self.session.commit()
+
+        _, free_status = self._create_public()
+        self.assertEqual(free_status, 402)
+
+        self.tenant.saas_subscription_status = "grandfathered"
+        self.session.add(self.tenant)
+        self.session.commit()
+        body, pro_status = self._create_public()
+        self.assertEqual(pro_status, 200, body)
+        self.assertEqual(body["stripe_publishable_key"], "pk_test_public_sd")
+        self.assertTrue(body["revolut_configured"])
+        self.assertTrue(body["stripe_crypto_configured"])
+
     def test_public_create_applies_delivery_fee(self) -> None:
         self.tenant.delivery_fee_cents = 350
         self.session.add(self.tenant)
