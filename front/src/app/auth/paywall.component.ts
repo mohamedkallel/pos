@@ -263,7 +263,7 @@ export class PaywallComponent implements OnInit {
       next: (s: SaasSubscription) => {
         this.sub.set(s);
         this.loading.set(false);
-        if (!s.enabled) {
+        if (!s.enabled && !s.feature_enforcement_enabled) {
           void this.router.navigate(['/dashboard']);
         }
       },
