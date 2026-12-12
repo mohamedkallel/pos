@@ -8,6 +8,7 @@ from unittest.mock import patch
 from pg_client_mixin import PgClientTestCase
 
 from app import models, security
+from app import restaurant_groups as rg
 from app.settings import settings
 
 
@@ -89,3 +90,34 @@ class TestPlanOperationsRoutes(PgClientTestCase):
         with patch.object(settings, "saas_feature_enforcement_enabled", False):
             response = self.client.get("/inventory/items", headers=self.headers)
         self.assertEqual(response.status_code, 200, response.text)
+
+    def test_group_sharing_requires_pro_for_both_restaurants(self) -> None:
+        other = models.Tenant(name="Second Cafe", saas_subscription_status="grandfathered")
+        self.session.add(other)
+        self.session.flush()
+        group = models.RestaurantGroup(
+            name="Cafe Group", join_code="plangroup123", share_products=True,
+            share_customers=True,
+        )
+        self.session.add(group)
+        self.session.flush()
+        self.session.add(models.RestaurantGroupMember(group_id=group.id, tenant_id=self.tenant.id))
+        self.session.add(models.RestaurantGroupMember(group_id=group.id, tenant_id=other.id))
+        self.session.commit()
+
+        with patch.object(settings, "saas_feature_enforcement_enabled", True):
+            self.assertEqual(
+                rg.accessible_product_tenant_ids(self.session, self.tenant.id),
+                [self.tenant.id],
+            )
+            self.assertEqual(
+                rg.accessible_product_tenant_ids(self.session, other.id),
+                [other.id],
+            )
+            self.tenant.saas_subscription_status = "grandfathered"
+            self.session.add(self.tenant)
+            self.session.commit()
+            self.assertCountEqual(
+                rg.accessible_product_tenant_ids(self.session, other.id),
+                [self.tenant.id, other.id],
+            )

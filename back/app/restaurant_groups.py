@@ -8,6 +8,13 @@ from fastapi import HTTPException
 from sqlmodel import Session, select
 
 from app import models
+from app.plan_entitlements import feature_enforcement_enabled, tenant_has_entitlement
+
+
+def _can_share(session: Session, tenant_id: int) -> bool:
+    if not feature_enforcement_enabled():
+        return True
+    return tenant_has_entitlement(session.get(models.Tenant, tenant_id), "restaurant_groups")
 
 
 def _generate_join_code() -> str:
@@ -28,6 +35,8 @@ def get_membership(session: Session, tenant_id: int) -> models.RestaurantGroupMe
 
 
 def get_group_for_tenant(session: Session, tenant_id: int) -> models.RestaurantGroup | None:
+    if not _can_share(session, tenant_id):
+        return None
     membership = get_membership(session, tenant_id)
     if not membership:
         return None
@@ -45,7 +54,7 @@ def sibling_tenant_ids(session: Session, tenant_id: int) -> list[int]:
             models.RestaurantGroupMember.tenant_id != tenant_id,
         )
     ).all()
-    return list(rows)
+    return [member_id for member_id in rows if _can_share(session, member_id)]
 
 
 def accessible_billing_customer_tenant_ids(session: Session, tenant_id: int) -> list[int]:
