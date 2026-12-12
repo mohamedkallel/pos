@@ -12,10 +12,11 @@ from sqlmodel import Session, select
 from . import models
 from .db import get_session
 from .permissions import Permission, require_permission
+from .plan_entitlements import require_plan_capability
 from .rate_limits import admin_user_limit
 from .staff_contract_template_presets import list_presets_for_tenant
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_plan_capability("staff_contracts"))])
 
 _TEMPLATE_KEY_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$")
 _LOCALE_RE = re.compile(r"^[a-zA-Z]{2,3}([_-][a-zA-Z0-9]{1,8}){0,3}$")

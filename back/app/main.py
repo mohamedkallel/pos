@@ -157,6 +157,7 @@ from .tenant_currency import (
     sync_tenant_currency_symbol_from_code,
 )
 from . import restaurant_groups as rg
+from .plan_entitlements import require_plan_capability
 from . import branch_fulfillment as hub_ff
 from . import loyalty_service as loyalty_svc
 from . import loyalty_wallet
@@ -18338,7 +18339,7 @@ def _billing_customer_dict(c: models.BillingCustomer, current_tenant_id: int) ->
     }
 
 
-@app.get("/restaurant-group")
+@app.get("/restaurant-group", dependencies=[Depends(require_plan_capability("restaurant_groups"))])
 def get_restaurant_group(
     current_user: Annotated[models.User, Depends(require_permission(Permission.SETTINGS_READ))],
     session: Session = Depends(get_session),
@@ -18348,7 +18349,7 @@ def get_restaurant_group(
     return rg.group_detail(session, current_user.tenant_id)
 
 
-@app.post("/restaurant-group")
+@app.post("/restaurant-group", dependencies=[Depends(require_plan_capability("restaurant_groups"))])
 def create_restaurant_group(
     body: models.RestaurantGroupCreate,
     current_user: Annotated[models.User, Depends(require_permission(Permission.SETTINGS_UPDATE))],
@@ -18371,7 +18372,7 @@ def create_restaurant_group(
     return detail
 
 
-@app.put("/restaurant-group")
+@app.put("/restaurant-group", dependencies=[Depends(require_plan_capability("restaurant_groups"))])
 def update_restaurant_group(
     body: models.RestaurantGroupUpdate,
     current_user: Annotated[models.User, Depends(require_permission(Permission.SETTINGS_UPDATE))],
@@ -18398,7 +18399,7 @@ def update_restaurant_group(
     return detail
 
 
-@app.post("/restaurant-group/join")
+@app.post("/restaurant-group/join", dependencies=[Depends(require_plan_capability("restaurant_groups"))])
 def join_restaurant_group(
     body: models.RestaurantGroupJoin,
     current_user: Annotated[models.User, Depends(require_permission(Permission.SETTINGS_UPDATE))],
@@ -18411,7 +18412,7 @@ def join_restaurant_group(
     return detail
 
 
-@app.post("/restaurant-group/leave")
+@app.post("/restaurant-group/leave", dependencies=[Depends(require_plan_capability("restaurant_groups"))])
 def leave_restaurant_group(
     current_user: Annotated[models.User, Depends(require_permission(Permission.SETTINGS_UPDATE))],
     session: Session = Depends(get_session),
@@ -18421,7 +18422,7 @@ def leave_restaurant_group(
     return {"status": "left"}
 
 
-@app.put("/restaurant-group/hub")
+@app.put("/restaurant-group/hub", dependencies=[Depends(require_plan_capability("restaurant_groups"))])
 def set_restaurant_group_hub(
     body: models.RestaurantGroupHubUpdate,
     current_user: Annotated[models.User, Depends(require_permission(Permission.SETTINGS_UPDATE))],
@@ -18437,7 +18438,7 @@ def set_restaurant_group_hub(
     return detail
 
 
-@app.get("/hub-fulfillments")
+@app.get("/hub-fulfillments", dependencies=[Depends(require_plan_capability("restaurant_groups"))])
 def list_hub_fulfillments(
     current_user: Annotated[models.User, Depends(require_permission(Permission.ORDER_READ))],
     session: Session = Depends(get_session),
@@ -18458,7 +18459,7 @@ def list_hub_fulfillments(
     return out
 
 
-@app.post("/orders/{order_id}/hub-fulfillment")
+@app.post("/orders/{order_id}/hub-fulfillment", dependencies=[Depends(require_plan_capability("restaurant_groups"))])
 def create_order_hub_fulfillment(
     order_id: int,
     body: models.HubFulfillmentCreate,
@@ -18475,7 +18476,7 @@ def create_order_hub_fulfillment(
     return hub_ff.fulfillment_to_dict(row)
 
 
-@app.patch("/hub-fulfillments/{fulfillment_id}")
+@app.patch("/hub-fulfillments/{fulfillment_id}", dependencies=[Depends(require_plan_capability("restaurant_groups"))])
 def update_hub_fulfillment(
     fulfillment_id: int,
     body: models.HubFulfillmentStatusUpdate,

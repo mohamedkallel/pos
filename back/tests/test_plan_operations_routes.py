@@ -46,6 +46,10 @@ class TestPlanOperationsRoutes(PgClientTestCase):
             ("/reports/sales?from_date=2026-12-01&to_date=2026-12-12", "sales_reports"),
             ("/reports/work-sessions?from_date=2026-12-01&to_date=2026-12-12", "shift_planning"),
             ("/reports/attendance-excel?year=2026&month=12", "shift_planning"),
+            ("/staff-contracts", "staff_contracts"),
+            ("/staff-contract-templates", "staff_contracts"),
+            ("/restaurant-group", "restaurant_groups"),
+            ("/hub-fulfillments", "restaurant_groups"),
         )
         with patch.object(settings, "saas_feature_enforcement_enabled", True):
             for path, capability in paths_and_capabilities:

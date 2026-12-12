@@ -16,6 +16,7 @@ from sqlmodel import Session, col, select
 from . import models
 from .db import get_session
 from .permissions import Permission, has_permission, require_permission
+from .plan_entitlements import require_plan_capability
 from .rate_limits import admin_user_limit
 from .staff_contract_template_merge import (
     fallback_contract_html,
@@ -28,7 +29,7 @@ logger = logging.getLogger(__name__)
 UPLOADS_DIR = Path(__file__).resolve().parent.parent / "uploads"
 MAX_CONTRACT_BYTES = 15 * 1024 * 1024
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_plan_capability("staff_contracts"))])
 
 
 def _require_tenant_user(user: models.User) -> None:
