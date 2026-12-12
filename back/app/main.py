@@ -58,6 +58,7 @@ from .provider_images import (
     repair_product_image_filename,
 )
 from .settings import settings
+from .plan_entitlements import require_entitlement
 from .inventory_routes import router as inventory_router
 from .pricing_routes import router as pricing_router
 from .product_bulk_import_routes import router as product_bulk_import_router
@@ -1932,6 +1933,7 @@ def get_public_reservation_agent_status(
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail=api_error_payload("tenant_not_found", lang))
+    require_entitlement(session, tenant_id, "reservations")
     tenant_toggle = bool(getattr(tenant, "reservation_agent_enabled", False))
     enabled = lk_res.livekit_reservation_agent_enabled_for_tenant(
         tenant_id, tenant_toggle=tenant_toggle
@@ -1972,6 +1974,7 @@ def create_public_reservation_agent_session(
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail=api_error_payload("tenant_not_found", lang))
+    require_entitlement(session, tenant_id, "reservations")
     tenant_toggle = bool(getattr(tenant, "reservation_agent_enabled", False))
     enabled = lk_res.livekit_reservation_agent_enabled_for_tenant(
         tenant_id, tenant_toggle=tenant_toggle
@@ -2027,6 +2030,7 @@ def get_public_reservation_book_zones(
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail=api_error_payload("tenant_not_found", lang))
+    require_entitlement(session, tenant_id, "reservations")
     floors = _bookable_floors_for_public(session, tenant_id)
     return {
         "floors": [
@@ -2234,6 +2238,7 @@ def submit_public_waiting_list(
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail=api_error_payload("tenant_not_found", lang))
+    require_entitlement(session, tenant_id, "waiting_list")
 
     name, phone_e164, email_norm, party_size, notify_whatsapp, notify_email = (
         _waiting_list_create_fields(body, lang)
@@ -6136,6 +6141,7 @@ async def tenant_settings_test_reservation_confirmation_email(
 
     Uses sample guest data. Optional subject/body apply the unsaved form draft (not persisted).
     """
+    require_entitlement(session, current_user.tenant_id, "reservations")
     tenant = session.exec(
         select(models.Tenant).where(models.Tenant.id == current_user.tenant_id)
     ).first()
@@ -12167,6 +12173,7 @@ def get_slot_capacity(
     floor_id: int | None = Query(None, description="Optional zone: capacity for that floor only"),
 ) -> dict:
     """Capacity and demand for one slot (for create/edit form). Staff only."""
+    require_entitlement(session, current_user.tenant_id, "reservations")
     try:
         d = _parse_reservation_date(date_str)
         slot_time = _parse_reservation_time(time_str)
@@ -12200,6 +12207,7 @@ def get_upcoming_reservations_no_table_count(
     reservation_id: int | None = Query(None, description="If seating this reservation, exclude it and count others at same time or later"),
 ) -> dict:
     """Count of other booked reservations on the given date with no table assigned (for seat modal warning). Staff only."""
+    require_entitlement(session, current_user.tenant_id, "reservations")
     try:
         d = _parse_reservation_date(date_str)
     except ValueError as e:
@@ -12242,6 +12250,7 @@ def get_reservations_overbooking_report(
     time_to: str | None = Query(None, description="End time HH:MM (optional)"),
 ) -> dict:
     """Per-slot overbooking metrics for the given date. Staff only."""
+    require_entitlement(session, current_user.tenant_id, "reservations")
     try:
         d = _parse_reservation_date(date_str)
     except ValueError as e:
@@ -12323,6 +12332,11 @@ def _send_reservation_confirmation_background(tenant_id: int, reservation_id: in
     """Background task: load tenant and reservation, send confirmation email if customer_email is set."""
     # Load + expunge, then send with no Session open (avoid idle-in-transaction during SMTP #490).
     with Session(engine) as session:
+        try:
+            require_entitlement(session, tenant_id, "reservations")
+        except HTTPException:
+            logger.info("Reservation confirmation skipped: tenant_id=%s has no reservation entitlement", tenant_id)
+            return
         tenant = session.get(models.Tenant, tenant_id)
         reservation = session.get(models.Reservation, reservation_id)
         if not tenant or not reservation:
@@ -12385,6 +12399,11 @@ def _send_post_visit_thank_you_background(tenant_id: int, reservation_id: int) -
     """Background: optional thank-you after reservation finished (#462). Never raises to callers."""
     # Close Session before SMTP so the pool slot is not held idle-in-transaction (#490).
     with Session(engine) as session:
+        try:
+            require_entitlement(session, tenant_id, "reservations")
+        except HTTPException:
+            logger.info("Post-visit thank-you skipped: tenant_id=%s has no reservation entitlement", tenant_id)
+            return
         tenant = session.get(models.Tenant, tenant_id)
         reservation = session.get(models.Reservation, reservation_id)
         if not tenant or not reservation:
@@ -12517,6 +12536,7 @@ def create_reservation(
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail=api_error_payload("tenant_not_found", lang))
+    require_entitlement(session, tenant_id, "reservations")
     try:
         res_date = _parse_reservation_date(data.reservation_date)
         res_time = _parse_reservation_time(data.reservation_time)
@@ -12683,6 +12703,7 @@ def list_reservations(
     phone: str | None = Query(None, description="Search by phone (partial)"),
 ) -> list[dict]:
     """List reservations for the tenant. Staff only."""
+    require_entitlement(session, current_user.tenant_id, "reservations")
     q = select(models.Reservation).where(models.Reservation.tenant_id == current_user.tenant_id)
     if reservation_date:
         try:
@@ -12708,6 +12729,7 @@ def list_waiting_list(
     active_only: bool = Query(True, description="When true, exclude seated/cancelled/no_show"),
 ) -> list[dict]:
     """List waiting-list entries for the tenant. Staff only. Soft-deleted rows are omitted (#558)."""
+    require_entitlement(session, current_user.tenant_id, "waiting_list")
     q = select(models.WaitingListEntry).where(
         models.WaitingListEntry.tenant_id == current_user.tenant_id,
         models.WaitingListEntry.deleted_at.is_(None),
@@ -12739,6 +12761,7 @@ def create_waiting_list_entry_staff(
     lang: str = Depends(_get_requested_language),
 ) -> dict:
     """Staff creates a waiting-list entry."""
+    require_entitlement(session, current_user.tenant_id, "waiting_list")
     name, phone_e164, email_norm, party_size, notify_whatsapp, notify_email = (
         _waiting_list_create_fields(body, lang)
     )
@@ -12778,6 +12801,7 @@ def update_waiting_list_status(
     When status is seated, table_id is required and validated (#561).
     Soft-deleted / cancelled entries cannot be seated.
     """
+    require_entitlement(session, current_user.tenant_id, "waiting_list")
     entry = session.exec(
         select(models.WaitingListEntry).where(
             models.WaitingListEntry.id == entry_id,
@@ -12843,6 +12867,7 @@ def soft_delete_waiting_list_entry(
     lang: str = Depends(_get_requested_language),
 ) -> dict:
     """Soft-delete a waiting-list entry (staff Remove on /waiter). Keeps row for audit (#558)."""
+    require_entitlement(session, current_user.tenant_id, "waiting_list")
     entry = session.exec(
         select(models.WaitingListEntry).where(
             models.WaitingListEntry.id == entry_id,
@@ -12882,6 +12907,7 @@ async def notify_waiting_list_entry(
     Notify a waiting guest via opted-in WhatsApp and/or email, then mark notified (#551).
     When no channel prefs are set, marks notified only (staff verbal contact).
     """
+    require_entitlement(session, current_user.tenant_id, "waiting_list")
     entry = session.exec(
         select(models.WaitingListEntry).where(
             models.WaitingListEntry.id == entry_id,
@@ -12998,6 +13024,7 @@ def get_reservation_prefill_by_phone(
     phone: str = Query(..., min_length=1, description="Customer phone (partial match)"),
 ) -> dict:
     """Return the most recent reservation for this tenant matching the phone, for pre-filling a new reservation form. Staff only."""
+    require_entitlement(session, current_user.tenant_id, "reservations")
     if not phone or not phone.strip():
         raise HTTPException(status_code=400, detail="Phone is required")
     q = (
@@ -13024,6 +13051,7 @@ def get_reservation_book_calendar(
     session: Session = Depends(get_session),
 ) -> dict:
     """Public: per-day open/closed for a month from tenant opening hours (for book page calendar)."""
+    require_entitlement(session, tenant_id, "reservations")
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant not found")
@@ -13154,6 +13182,7 @@ def get_reservation_book_week_slots(
     session: Session = Depends(get_session),
 ) -> dict:
     """Public: per-slot availability for a Mon–Sun grid (party size and capacity)."""
+    require_entitlement(session, tenant_id, "reservations")
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant not found")
@@ -13276,6 +13305,7 @@ def get_reservation_book_month_day_states(
     session: Session = Depends(get_session),
 ) -> dict:
     """Public: per-day aggregate slot state for a month (month calendar cells)."""
+    require_entitlement(session, tenant_id, "reservations")
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant not found")
@@ -13334,6 +13364,7 @@ def get_reservation_book_day_slots(
     session: Session = Depends(get_session),
 ) -> dict:
     """Public: time rows for one day (dropdown after date pick on book page)."""
+    require_entitlement(session, tenant_id, "reservations")
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant not found")
@@ -13388,6 +13419,7 @@ def get_next_available_reservation_time(
     session: Session = Depends(get_session),
 ) -> dict:
     """Public: find the next slot with capacity (by seats and table count)."""
+    require_entitlement(session, tenant_id, "reservations")
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant not found")
@@ -13451,6 +13483,7 @@ def get_reservation_by_token(
     ).first()
     if not reservation:
         raise HTTPException(status_code=404, detail="Reservation not found")
+    require_entitlement(session, reservation.tenant_id, "reservations")
     return _reservation_to_dict(reservation, session)
 
 
@@ -13461,6 +13494,7 @@ def get_reservation(
     session: Session = Depends(get_session),
 ) -> dict:
     """Get one reservation by id. Staff only."""
+    require_entitlement(session, current_user.tenant_id, "reservations")
     reservation = session.exec(
         select(models.Reservation).where(
             models.Reservation.id == reservation_id,
@@ -13481,6 +13515,7 @@ def update_reservation(
     lang: str = Depends(_get_requested_language),
 ) -> dict:
     """Update reservation. Only when status is booked. Staff only."""
+    require_entitlement(session, current_user.tenant_id, "reservations")
     reservation = session.exec(
         select(models.Reservation).where(
             models.Reservation.id == reservation_id,
@@ -13654,6 +13689,7 @@ def update_reservation_status(
     session: Session = Depends(get_session),
 ) -> dict:
     """Update reservation status (e.g. cancel, seat, finish). Staff only."""
+    require_entitlement(session, current_user.tenant_id, "reservations")
     reservation = session.exec(
         select(models.Reservation).where(
             models.Reservation.id == reservation_id,
@@ -13696,6 +13732,7 @@ def seat_reservation(
     lang: str = Depends(_get_requested_language),
 ) -> dict:
     """Assign table to reservation (seat the party). Staff only."""
+    require_entitlement(session, current_user.tenant_id, "reservations")
     reservation = session.exec(
         select(models.Reservation).where(
             models.Reservation.id == reservation_id,
@@ -13781,6 +13818,7 @@ def finish_reservation(
     session: Session = Depends(get_session),
 ) -> dict:
     """Clear table assignment and mark reservation finished. Staff only."""
+    require_entitlement(session, current_user.tenant_id, "reservations")
     reservation = session.exec(
         select(models.Reservation).where(
             models.Reservation.id == reservation_id,
@@ -13814,6 +13852,7 @@ def cancel_reservation_public(
     ).first()
     if not reservation:
         raise HTTPException(status_code=404, detail="Reservation not found")
+    require_entitlement(session, reservation.tenant_id, "reservations")
     if reservation.status == models.ReservationStatus.cancelled:
         return _reservation_to_dict(reservation, session)
     reservation.status = models.ReservationStatus.cancelled
@@ -13845,6 +13884,7 @@ def update_reservation_public(
     ).first()
     if not reservation:
         raise HTTPException(status_code=404, detail="Reservation not found")
+    require_entitlement(session, reservation.tenant_id, "reservations")
     if reservation.status != models.ReservationStatus.booked:
         raise HTTPException(status_code=400, detail="Can only update a booked reservation")
     if body:
@@ -13874,6 +13914,7 @@ async def send_reservation_reminder(
 ) -> dict:
     """Send a reminder for an upcoming reservation via email and/or WhatsApp. Staff only.
     Requires at least one of customer_email or customer_phone (when WhatsApp is configured)."""
+    require_entitlement(session, current_user.tenant_id, "reservations")
     reservation = session.exec(
         select(models.Reservation).where(
             models.Reservation.id == reservation_id,

@@ -10,6 +10,7 @@ import logging
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from fastapi import HTTPException
 from sqlmodel import Session, select
 
 from . import models
@@ -17,6 +18,7 @@ from .db import engine, pool_under_pressure
 from . import email_service as email_svc
 from . import whatsapp_service as whatsapp_svc
 from .settings import settings
+from .plan_entitlements import require_entitlement
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +85,10 @@ def _collect_due_reminders(session: Session) -> list[tuple[models.Reservation, m
     ).all()
     out: list[tuple[models.Reservation, models.Tenant, str]] = []
     for tenant in tenants:
+        try:
+            require_entitlement(session, tenant.id, "reservations")
+        except HTTPException:
+            continue
         now_tenant = _tenant_now(tenant.timezone)
         reservations = session.exec(
             select(models.Reservation).where(
