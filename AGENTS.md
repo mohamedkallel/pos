@@ -22,6 +22,8 @@ These instructions apply to all work in this repository:
 
 ## Project overview
 
+For a quick route from a feature to its frontend, backend, data, and test files, start with `docs/PROJECT_MAP.md`.
+
 Full-stack Point of Sale (POS) system.
 
 - **Frontend:** Angular 22+ (SPA with SSR capability; SSR is disabled in dev script).
