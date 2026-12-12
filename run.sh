@@ -266,6 +266,12 @@ else
     MODE_DESC="Production (optimized build)"
 fi
 
+# Optional machine overlay: reuse an existing Postgres and Redis instead of db/redis.
+if [ -f docker-compose.local.yml ]; then
+    COMPOSE_FILE="$COMPOSE_FILE -f docker-compose.local.yml"
+    echo "Using existing Postgres and Redis from docker-compose.local.yml"
+fi
+
 # Start all services with Docker Compose
 echo "Starting all services in containers..."
 echo "📋 Mode: $MODE_DESC"

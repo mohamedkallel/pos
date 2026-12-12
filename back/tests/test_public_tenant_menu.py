@@ -334,6 +334,12 @@ class TestFormatPublicPrice(unittest.TestCase):
     def test_ca_uses_comma(self):
         self.assertEqual(format_public_price(1250, "ca"), "12,50")
 
+    def test_tnd_uses_millimes(self):
+        self.assertEqual(format_public_price(1500, "en", "TND"), "1.500")
+        self.assertEqual(format_public_price(1500, "fr", "TND"), "1.500")
+        self.assertEqual(format_public_price(1500, "es", "TND"), "1,500")
+        self.assertEqual(format_public_price(250, "en", "EUR"), "2.50")
+
 
 if __name__ == "__main__":
     unittest.main()

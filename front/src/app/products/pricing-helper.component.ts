@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { intlLocaleFromTranslate } from '../shared/intl-locale';
+import { majorToMinor, minorFractionDigits, minorToMajor } from '../shared/money';
 import type { UnitOfMeasure } from '../inventory/inventory.types';
 import {
   PricingService,
@@ -453,16 +454,17 @@ export class PricingHelperComponent implements OnInit, OnDestroy {
   }
 
   private totalExtraFixedCents(): number {
+    const code = this.currencyCode();
     const garnish =
-      Math.round((this.garnishIceMajor || 0) * 100) +
-      Math.round((this.garnishLemonMajor || 0) * 100) +
-      Math.round((this.garnishOtherMajor || 0) * 100);
-    const advanced = Math.round((this.extraFixedMajor || 0) * 100);
+      majorToMinor(this.garnishIceMajor || 0, code) +
+      majorToMinor(this.garnishLemonMajor || 0, code) +
+      majorToMinor(this.garnishOtherMajor || 0, code);
+    const advanced = majorToMinor(this.extraFixedMajor || 0, code);
     return garnish + advanced;
   }
 
   private buildQueryBase(): PricingSuggestQuery {
-    const step = Math.max(1, Math.round(this.roundingMajor * 100));
+    const step = Math.max(1, majorToMinor(this.roundingMajor, this.currencyCode()));
     const q: PricingSuggestQuery = {
       extraFixedCents: this.totalExtraFixedCents(),
       wastePct: this.wastePct || 0,
@@ -494,7 +496,7 @@ export class PricingHelperComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const costCents = Math.round((this.simContainerCostMajor || 0) * 100);
+    const costCents = majorToMinor(this.simContainerCostMajor || 0, this.currencyCode());
     if (costCents <= 0 || !this.simContainerQty || !this.simServingQty) {
       this.errorMsg.set(this.translate.instant('PRICING.SIMULATE_INVALID'));
       return;
@@ -508,7 +510,7 @@ export class PricingHelperComponent implements OnInit, OnDestroy {
       serving_unit: this.simServingUnit,
       extra_fixed_cents: this.totalExtraFixedCents(),
       waste_pct: this.wastePct || 0,
-      rounding_step_cents: Math.max(1, Math.round(this.roundingMajor * 100)),
+      rounding_step_cents: Math.max(1, majorToMinor(this.roundingMajor, this.currencyCode())),
     };
     if (this.targetKind === 'pour') body.target_pour_cost_pct = this.targetValue;
     else if (this.targetKind === 'margin') body.target_margin_pct = this.targetValue;
@@ -536,15 +538,15 @@ export class PricingHelperComponent implements OnInit, OnDestroy {
         style: 'currency',
         currency: code,
         currencyDisplay: 'symbol',
-      }).format(cents / 100);
+      }).format(minorToMajor(cents, code));
     }
-    return `${this.currencySymbol()}${(cents / 100).toFixed(2)}`;
+    return `${this.currencySymbol()}${minorToMajor(cents, code).toFixed(minorFractionDigits(code))}`;
   }
 
   usePrice(): void {
     const p = this.preview();
     if (!p) return;
-    this.applyMajor.emit(p.suggested_price_cents / 100);
+    this.applyMajor.emit(minorToMajor(p.suggested_price_cents, this.currencyCode()));
     this.closed.emit();
   }
 }

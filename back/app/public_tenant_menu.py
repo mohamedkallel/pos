@@ -12,6 +12,7 @@ from sqlmodel import Session, select
 from . import models
 from . import promo_service as promo_svc
 from .category_codes import get_public_category_display_label
+from .money import format_minor_amount
 from .tenant_currency import normalize_tenant_currency_fields
 from .translation_service import TranslationService
 
@@ -50,10 +51,13 @@ _SENSITIVE_PRODUCT_KEYS = frozenset(
 )
 
 
-def format_public_price(price_cents: int, lang: str = "en") -> str:
-    """Format cents as a decimal string (e.g. 250 -> '2,50' for es/ca)."""
-    amount = price_cents / 100
-    formatted = f"{amount:.2f}"
+def format_public_price(
+    price_cents: int,
+    lang: str = "en",
+    currency_code: str | None = None,
+) -> str:
+    """Format minor units as a decimal string (e.g. 250 EUR -> '2,50' for es/ca)."""
+    formatted = format_minor_amount(price_cents, currency_code)
     if lang.startswith(("es", "ca")):
         return formatted.replace(".", ",")
     return formatted
@@ -248,7 +252,7 @@ def _load_flat_products(
                 "id": tp.id,
                 "name": name,
                 "price_cents": tp.price_cents,
-                "price_formatted": format_public_price(tp.price_cents, lang),
+                "price_formatted": format_public_price(tp.price_cents, lang, currency_code),
                 "description": description,
                 "category": category,
                 "subcategory": subcategory,
@@ -275,7 +279,7 @@ def _load_flat_products(
                 "id": lp.id,
                 "name": name,
                 "price_cents": lp.price_cents,
-                "price_formatted": format_public_price(lp.price_cents, lang),
+                "price_formatted": format_public_price(lp.price_cents, lang, currency_code),
                 "description": description,
                 "category": lp.category,
                 "subcategory": lp.subcategory,
@@ -313,13 +317,17 @@ def _load_flat_products(
         product.pop("tax_id", None)  # keep internal FK out of public menu
         # Formatted strings follow display_price (exclusive net or inclusive billed)
         product["price_formatted"] = format_public_price(
-            int(product.get("display_price_cents") or product["price_cents"]), lang
+            int(product.get("display_price_cents") or product["price_cents"]),
+            lang,
+            currency_code,
         )
         if product.get("list_price_cents") is not None:
             list_show = product.get("display_list_price_cents")
             if list_show is None:
                 list_show = product["list_price_cents"]
-            product["list_price_formatted"] = format_public_price(int(list_show), lang)
+            product["list_price_formatted"] = format_public_price(
+                int(list_show), lang, currency_code
+            )
 
     return products
 

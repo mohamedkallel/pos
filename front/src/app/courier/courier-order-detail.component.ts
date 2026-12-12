@@ -2,6 +2,7 @@ import { Component, computed, inject, OnInit, signal, ChangeDetectionStrategy } 
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { ApiService, CourierOrderAction, CourierOrderDetail } from '../services/api.service';
+import { minorToMajor } from '../shared/money';
 
 @Component({
   selector: 'app-courier-order-detail',
@@ -91,7 +92,7 @@ import { ApiService, CourierOrderAction, CourierOrderDetail } from '../services/
           </ul>
           <p class="courier-total">
             {{ 'COURIER_ORDERS.TOTAL' | translate }}:
-            {{ formatMoney(order()!.total_cents) }}
+            {{ formatMoney(order()!.total_cents, order()!.currency_code) }}
           </p>
         </section>
 
@@ -316,8 +317,16 @@ export class CourierOrderDetailComponent implements OnInit {
     }
   }
 
-  formatMoney(cents: number): string {
-    return (cents / 100).toFixed(2);
+  formatMoney(cents: number, currencyCode?: string | null): string {
+    const code = (currencyCode || 'EUR').trim().toUpperCase();
+    try {
+      return minorToMajor(cents, code).toLocaleString(undefined, {
+        style: 'currency',
+        currency: code,
+      });
+    } catch {
+      return minorToMajor(cents, code).toFixed(code === 'TND' ? 3 : 2);
+    }
   }
 
   private loadOrder(id: number): void {

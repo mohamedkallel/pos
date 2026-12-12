@@ -9,6 +9,7 @@ import {
   ProductBulkImportPreviewRow,
 } from '../services/api.service';
 import { getSubcategoryLabel as resolveSubcategoryLabel } from '../shared/product-subcategory-label.util';
+import { majorToMinor, minorToMajor } from '../shared/money';
 
 type ImportSource = 'json' | 'csv' | 'vision';
 
@@ -246,6 +247,7 @@ export class ProductBulkImportComponent implements OnInit {
 
   /** Tenant menu categories → subcategories (same map as Products page). */
   categories = input<Record<string, string[]>>({});
+  currencyCode = input<string | null>(null);
 
   closed = output<void>();
   imported = output<ProductBulkImportConfirmResult>();
@@ -384,12 +386,12 @@ export class ProductBulkImportComponent implements OnInit {
 
   rowPriceMajor(row: ProductBulkImportPreviewRow): number | null {
     if (row.price_cents == null) return null;
-    return row.price_cents / 100;
+    return minorToMajor(row.price_cents, this.currencyCode());
   }
 
   setRowPriceMajor(row: ProductBulkImportPreviewRow, value: number | string | null) {
     const num = value === '' || value == null ? null : Number(value);
-    row.price_cents = num != null && !Number.isNaN(num) ? Math.round(num * 100) : null;
+    row.price_cents = num != null && !Number.isNaN(num) ? majorToMinor(num, this.currencyCode()) : null;
     this.revalidateRow(row);
   }
 

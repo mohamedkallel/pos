@@ -1056,6 +1056,7 @@ def get_purchase_order_pdf(
             supplier_data=supplier_data,
             items=items,
             company_name=company_name,
+            currency_code=getattr(tenant, "currency_code", None) if tenant else None,
         )
         
         # Return as downloadable PDF

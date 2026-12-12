@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal, computed, ChangeDetectionStrategy } from '@angular/core';
+import { Component, Input, OnInit, inject, signal, computed, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule } from '@ngx-translate/core';
 import { ConnectivityService } from '../services/connectivity.service';
@@ -8,6 +8,7 @@ import {
 } from '../services/offline-order-queue.service';
 import { PermissionService } from '../services/permission.service';
 import { ApiService } from '../services/api.service';
+import { minorFractionDigits, minorToMajor } from '../shared/money';
 
 @Component({
   selector: 'app-offline-cash-sale',
@@ -222,6 +223,7 @@ import { ApiService } from '../services/api.service';
   `,
 })
 export class OfflineCashSaleComponent implements OnInit {
+  @Input() currencyCode: string | null = null;
   readonly connectivity = inject(ConnectivityService);
   readonly queue = inject(OfflineOrderQueueService);
   private readonly permissions = inject(PermissionService);
@@ -279,7 +281,7 @@ export class OfflineCashSaleComponent implements OnInit {
   }
 
   formatPrice(cents: number): string {
-    return (cents / 100).toFixed(2);
+    return minorToMajor(cents, this.currencyCode).toFixed(minorFractionDigits(this.currencyCode));
   }
 
   submit(): void {

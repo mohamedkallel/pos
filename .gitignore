@@ -31,6 +31,8 @@ venv/
 
 # Local config (copy from config.env.example)
 config.env
+# This machine's Postgres/Redis (do not start bundled db/redis)
+docker-compose.local.yml
 config.env.bak
 config.env.bak-*
 config.env.*.bak

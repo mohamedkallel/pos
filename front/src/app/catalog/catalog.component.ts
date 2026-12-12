@@ -7,6 +7,7 @@ import { FocusFirstInputDirective } from '../shared/focus-first-input.directive'
 import { environment } from '../../environments/environment';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { currencySymbolFromIsoCode } from '../shared/currency-symbol';
+import { majorToMinor, minorFractionDigits, minorToMajor } from '../shared/money';
 
 @Component({
   selector: 'app-catalog',
@@ -849,7 +850,9 @@ export class CatalogComponent implements OnInit {
     this.addFormData = {
       name: item.name,
       providerProductId: item.providers.length > 0 ? (item.providers[0].provider_product_id || null) : null,
-      price: item.min_price_cents ? (item.min_price_cents / 100).toFixed(2) : ''
+      price: item.min_price_cents
+        ? minorToMajor(item.min_price_cents, this.currencyCode()).toFixed(minorFractionDigits(this.currencyCode()))
+        : ''
     };
   }
 
@@ -876,7 +879,7 @@ export class CatalogComponent implements OnInit {
     const item = this.selectedItem();
     if (!item) return;
 
-    const priceCents = Math.round(parseFloat(this.addFormData.price) * 100);
+    const priceCents = majorToMinor(parseFloat(this.addFormData.price), this.currencyCode());
     if (isNaN(priceCents) || priceCents <= 0) {
       this.error.set('Please enter a valid price');
       return;
@@ -933,9 +936,9 @@ export class CatalogComponent implements OnInit {
         style: 'currency',
         currency: currencyCode,
         currencyDisplay: 'symbol'
-      }).format(cents / 100);
+      }).format(minorToMajor(cents, currencyCode));
     }
-    return `${this.currency()}${(cents / 100).toFixed(2)}`;
+    return `${this.currency()}${minorToMajor(cents, currencyCode).toFixed(minorFractionDigits(currencyCode))}`;
   }
 
   getImageUrl(url: string | null | undefined): string {

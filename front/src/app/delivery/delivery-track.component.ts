@@ -2,6 +2,7 @@ import { Component, OnDestroy, OnInit, inject, signal, ChangeDetectionStrategy }
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { ApiService, PublicDeliveryTrackStatus } from '../services/api.service';
+import { minorFractionDigits, minorToMajor } from '../shared/money';
 
 const TRACK_POLL_MS = 5000;
 
@@ -107,7 +108,8 @@ export class DeliveryTrackComponent implements OnInit, OnDestroy {
   }
 
   formatCents(cents: number): string {
-    return (cents / 100).toFixed(2);
+    const code = this.status()?.currency_code;
+    return minorToMajor(cents, code).toFixed(minorFractionDigits(code));
   }
 
   readonly steps = STATUS_STEPS;

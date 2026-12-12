@@ -20,6 +20,7 @@ _DISPLAY_SYMBOL_BY_ISO: dict[str, str] = {
     "DKK": "kr",
     "NZD": "NZ$",
     "KRW": "₩",
+    "TND": "DT",
     "ILS": "₪",
     "ZAR": "R",
     "HKD": "HK$",

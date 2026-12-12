@@ -2,6 +2,7 @@ import { Component, computed, inject, OnInit, signal, ChangeDetectionStrategy } 
 import { Router, RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { ApiService, CourierInfo, CourierOrderSummary } from '../services/api.service';
+import { minorToMajor } from '../shared/money';
 
 type CourierTab = 'available' | 'mine' | 'completed';
 
@@ -104,7 +105,7 @@ const COMPLETED_STATUSES = new Set(['paid', 'completed', 'cancelled']);
                   <div class="courier-order-bottom">
                     <p class="courier-time">{{ formatCreatedAt(order.created_at) }}</p>
                     @if (order.total_cents != null) {
-                      <p class="courier-total">{{ formatMoney(order.total_cents) }}</p>
+                      <p class="courier-total">{{ formatMoney(order.total_cents, order.currency_code) }}</p>
                     }
                   </div>
                 </a>
@@ -348,10 +349,11 @@ export class CourierHomeComponent implements OnInit {
     }
   }
 
-  formatMoney(cents: number): string {
-    return (cents / 100).toLocaleString(undefined, {
+  formatMoney(cents: number, currencyCode?: string | null): string {
+    const code = (currencyCode || 'EUR').trim().toUpperCase();
+    return minorToMajor(cents, code).toLocaleString(undefined, {
       style: 'currency',
-      currency: 'EUR',
+      currency: code,
     });
   }
 

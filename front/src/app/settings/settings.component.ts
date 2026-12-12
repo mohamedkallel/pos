@@ -36,6 +36,7 @@ import { ContractTemplatesSettingsComponent } from './contract-templates-setting
 import { PermissionService } from '../services/permission.service';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } from '../shared/image-upload-limits';
+import { minorFractionDigits, minorToMajor } from '../shared/money';
 import {
   SETTINGS_SECTION_ALIASES,
   SETTINGS_SECTION_HASH,
@@ -4229,6 +4230,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
     'DKK',
     'KRW',
     'TWD',
+    'TND',
   ];
 
   /** Includes current tenant code if it is not in the standard list (e.g. after API changes). */
@@ -5355,7 +5357,13 @@ export class SettingsComponent implements OnInit, OnDestroy {
 
   formatProviderPrice(cents: number | null | undefined): string {
     if (cents == null) return '—';
-    return (cents / 100).toFixed(2) + ' €';
+    const code = (this.formData.currency_code || 'EUR').trim().toUpperCase();
+    const major = minorToMajor(cents, code);
+    try {
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency: code }).format(major);
+    } catch {
+      return `${major.toFixed(minorFractionDigits(code))} ${code}`;
+    }
   }
 
   openAddProviderModal() {

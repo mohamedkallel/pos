@@ -49,6 +49,7 @@ import {
 import { formatElapsedActiveDuration } from './table-active-duration.util';
 import { WaiterFloorServiceRunComponent } from './waiter-floor-service-run.component';
 import { OrderPaymentModalComponent } from '../orders/order-payment-modal.component';
+import { minorFractionDigits, minorToMajor } from '../shared/money';
 
 /** Upcoming booked window on Waiter floor (#521). */
 const RESERVATION_WINDOW_HOURS = 4;
@@ -4467,7 +4468,8 @@ export class WaiterFloorComponent implements OnInit, OnDestroy {
 
   formatCents(cents: number | null | undefined): string {
     const n = typeof cents === 'number' ? cents : 0;
-    return (n / 100).toFixed(2);
+    const code = this.currencyCode();
+    return minorToMajor(n, code).toFixed(minorFractionDigits(code));
   }
 
   activeItemCount(order: Order): number {

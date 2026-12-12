@@ -16,6 +16,7 @@ import { CommonModule } from '@angular/common';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { intlLocaleFromTranslate } from '../shared/intl-locale';
 import { currencySymbolFromIsoCode } from '../shared/currency-symbol';
+import { majorToMinor, minorFractionDigits, minorInputStep, minorToMajor } from '../shared/money';
 import { getSubcategoryLabel as resolveSubcategoryLabel } from '../shared/product-subcategory-label.util';
 import { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } from '../shared/image-upload-limits';
 import { CategoriesComponent } from './categories.component';
@@ -129,7 +130,7 @@ import { ProductBulkImportComponent } from './product-bulk-import.component';
                        <div class="price-row-with-helper">
                          <div class="price-input">
                            <span class="currency">{{ currency() }}</span>
-                           <input id="price" type="number" step="0.01" [(ngModel)]="formData.price" name="price" required [placeholder]="'PRODUCTS.PRICE_PLACEHOLDER' | translate" [readonly]="!canEditProducts()" [class.input-error]="productFormErrors()?.price" (ngModelChange)="clearProductFormError('price')">
+                           <input id="price" type="number" [step]="priceInputStep()" [(ngModel)]="formData.price" name="price" required [placeholder]="'PRODUCTS.PRICE_PLACEHOLDER' | translate" [readonly]="!canEditProducts()" [class.input-error]="productFormErrors()?.price" (ngModelChange)="clearProductFormError('price')">
                          </div>
                          @if (canEditProducts()) {
                            <button type="button" class="btn btn-secondary btn-sm pricing-ideal-btn" (click)="openPricingHelper()">
@@ -145,7 +146,7 @@ import { ProductBulkImportComponent } from './product-bulk-import.component';
                        <label for="cost">{{ 'PRODUCTS.COST_PRICE' | translate }}</label>
                        <div class="price-input">
                          <span class="currency">{{ currency() }}</span>
-                         <input id="cost" type="number" step="0.01" [(ngModel)]="formData.cost" name="cost" [placeholder]="'PRODUCTS.COST_PLACEHOLDER' | translate" [readonly]="!canEditProducts()">
+                         <input id="cost" type="number" [step]="priceInputStep()" [(ngModel)]="formData.cost" name="cost" [placeholder]="'PRODUCTS.COST_PLACEHOLDER' | translate" [readonly]="!canEditProducts()">
                        </div>
                        <small class="field-hint">{{ 'PRODUCTS.COST_HINT' | translate }}</small>
                      </div>
@@ -696,6 +697,7 @@ import { ProductBulkImportComponent } from './product-bulk-import.component';
            @if (bulkImportOpen()) {
              <app-product-bulk-import
                [categories]="categories()"
+               [currencyCode]="currencyCode()"
                (closed)="closeBulkImport()"
                (imported)="onBulkImportDone($event)"
              />
@@ -983,6 +985,10 @@ export class ProductsComponent implements OnInit {
     return (product.stock_qty ?? 0) <= (product.stock_alert_level ?? 0);
   }
 
+  priceInputStep(): string {
+    return minorInputStep(this.currencyCode());
+  }
+
   formatPrice(priceCents: number): string {
     void this.intlRevision();
     const currencyCode = this.currencyCode();
@@ -992,10 +998,10 @@ export class ProductsComponent implements OnInit {
         style: 'currency',
         currency: currencyCode,
         currencyDisplay: 'symbol',
-      }).format(priceCents / 100);
+      }).format(minorToMajor(priceCents, currencyCode));
     }
     const currencySymbol = this.currency();
-    return `${currencySymbol}${(priceCents / 100).toFixed(2)}`;
+    return `${currencySymbol}${minorToMajor(priceCents, currencyCode).toFixed(minorFractionDigits(currencyCode))}`;
   }
 
   loadProducts() {
@@ -1095,8 +1101,8 @@ export class ProductsComponent implements OnInit {
     this.editingProduct.set(product);
     this.formData = {
       name: product.name,
-      price: product.price_cents / 100,
-      cost: product.cost_cents != null ? product.cost_cents / 100 : null,
+      price: minorToMajor(product.price_cents, this.currencyCode()),
+      cost: product.cost_cents != null ? minorToMajor(product.cost_cents, this.currencyCode()) : null,
       ingredients: product.ingredients || '',
       description: product.description || '',
       category: product.category || '',
@@ -1251,7 +1257,7 @@ export class ProductsComponent implements OnInit {
         out.push(trimmed);
         continue;
       }
-      const cents = Math.round(major * 100);
+      const cents = majorToMinor(major, this.currencyCode());
       if (cents === 0) {
         out.push(label);
       } else {
@@ -1269,7 +1275,9 @@ export class ProductsComponent implements OnInit {
         const cents = Number(o.price_delta_cents || 0);
         if (!label) return '';
         if (!cents) return label;
-        const major = (cents / 100).toFixed(2);
+        const major = minorToMajor(cents, this.currencyCode()).toFixed(
+          minorFractionDigits(this.currencyCode()),
+        );
         return `${label}|${major}`;
       })
       .filter(Boolean)
@@ -1496,8 +1504,8 @@ export class ProductsComponent implements OnInit {
     this.saving.set(true);
     const productData: Record<string, unknown> = {
       name: this.formData.name,
-      price_cents: Math.round(this.formData.price * 100),
-      cost_cents: this.formData.cost != null && this.formData.cost >= 0 ? Math.round(this.formData.cost * 100) : undefined,
+      price_cents: majorToMinor(this.formData.price, this.currencyCode()),
+      cost_cents: this.formData.cost != null && this.formData.cost >= 0 ? majorToMinor(this.formData.cost, this.currencyCode()) : undefined,
       ingredients: this.formData.ingredients || undefined,
       description: this.formData.description || undefined,
       category: this.formData.category || undefined,

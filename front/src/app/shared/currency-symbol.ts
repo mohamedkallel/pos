@@ -1,5 +1,6 @@
 import { TranslateService } from '@ngx-translate/core';
 import { intlLocaleFromTranslate } from './intl-locale';
+import { minorFractionDigits, minorToMajor } from './money';
 
 /** Symbol for an ISO 4217 code using the active UI locale (ngx-translate). */
 export function currencySymbolFromIsoCode(translate: TranslateService, code: string): string {
@@ -33,10 +34,10 @@ export function formatMoneyCents(
         style: 'currency',
         currency: code,
         currencyDisplay: 'symbol',
-      }).format(priceCents / 100);
+      }).format(minorToMajor(priceCents, code));
     } catch {
       /* fall through */
     }
   }
-  return (priceCents / 100).toFixed(2);
+  return minorToMajor(priceCents, code).toFixed(minorFractionDigits(code));
 }

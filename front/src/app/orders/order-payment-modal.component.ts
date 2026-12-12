@@ -22,6 +22,7 @@ import {
 import { PermissionService } from '../services/permission.service';
 import { FocusFirstInputDirective } from '../shared/focus-first-input.directive';
 import { intlLocaleFromTranslate } from '../shared/intl-locale';
+import { majorToMinor, minorFractionDigits, minorToMajor } from '../shared/money';
 
 export type OrderPaymentToast = { message: string; type: 'success' | 'error' };
 
@@ -576,9 +577,9 @@ export class OrderPaymentModalComponent implements OnChanges {
         style: 'currency',
         currency: this.currencyCode,
         currencyDisplay: 'symbol',
-      }).format(priceCents / 100);
+      }).format(minorToMajor(priceCents, this.currencyCode));
     }
-    return `${this.currency}${(priceCents / 100).toFixed(2)}`;
+    return `${this.currency}${minorToMajor(priceCents, this.currencyCode).toFixed(minorFractionDigits(this.currencyCode))}`;
   }
 
   fiscalInvoicingEnabled(): boolean {
@@ -607,7 +608,7 @@ export class OrderPaymentModalComponent implements OnChanges {
     if (!t) return 0;
     const n = parseFloat(t);
     if (Number.isNaN(n) || n < 0) return 0;
-    return Math.round(n * 100);
+    return majorToMinor(n, this.currencyCode);
   }
 
   onPaymentAmountPaidChange(): void {
@@ -616,7 +617,9 @@ export class OrderPaymentModalComponent implements OnChanges {
     const sub = this.orderPaymentSubtotal(order);
     const paid = this.parseMoneyMajorToCents(this.paymentAmountPaidInput);
     const tip = Math.max(0, paid - sub);
-    this.paymentTipAmountInput = (tip / 100).toFixed(2);
+    this.paymentTipAmountInput = minorToMajor(tip, this.currencyCode).toFixed(
+      minorFractionDigits(this.currencyCode),
+    );
   }
 
   tipPresetsForPayment(): number[] {

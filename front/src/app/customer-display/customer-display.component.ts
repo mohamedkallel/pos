@@ -16,6 +16,7 @@ import {
   pickContrastingForeground,
   resolvePublicPrimaryColor,
 } from '../shared/public-brand-colors';
+import { minorFractionDigits, minorToMajor } from '../shared/money';
 
 const REFRESH_MS = 8000;
 
@@ -434,9 +435,9 @@ export class CustomerDisplayComponent implements OnInit, OnDestroy {
       return new Intl.NumberFormat(undefined, {
         style: 'currency',
         currency: this.currencyCode || 'EUR',
-      }).format((cents || 0) / 100);
+      }).format(minorToMajor(cents || 0, this.currencyCode));
     } catch {
-      return `${((cents || 0) / 100).toFixed(2)} ${this.currencyCode}`;
+      return `${minorToMajor(cents || 0, this.currencyCode).toFixed(minorFractionDigits(this.currencyCode))} ${this.currencyCode}`;
     }
   }
 

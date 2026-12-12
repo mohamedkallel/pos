@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from io import BytesIO
 from decimal import Decimal
 
+from .money import minor_fraction_digits, minor_unit_factor
+
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -39,6 +41,7 @@ def generate_purchase_order_pdf(
     items: list[dict],
     company_name: str = "Your Restaurant",
     company_address: str = "",
+    currency_code: str | None = None,
 ) -> BytesIO:
     """
     Generate a professional PDF for a purchase order.
@@ -233,9 +236,13 @@ def generate_purchase_order_pdf(
     ]]
     
     # Table rows
+    factor = minor_unit_factor(currency_code)
+    digits = minor_fraction_digits(currency_code)
+    money_prefix = f"{currency_code} " if currency_code else "$"
+
     for item in items:
-        unit_price = item.get('unit_cost_cents', 0) / 100
-        line_total = item.get('line_total_cents', 0) / 100
+        unit_price = item.get('unit_cost_cents', 0) / factor
+        line_total = item.get('line_total_cents', 0) / factor
         qty = item.get('quantity_ordered', 0)
         if isinstance(qty, Decimal):
             qty = float(qty)
@@ -245,8 +252,8 @@ def generate_purchase_order_pdf(
             Paragraph(item.get('inventory_item_name', '-'), normal_style),
             Paragraph(f"{qty:.2f}", normal_style),
             Paragraph(item.get('unit', 'piece'), normal_style),
-            Paragraph(f"${unit_price:,.2f}", normal_style),
-            Paragraph(f"${line_total:,.2f}", normal_style),
+            Paragraph(f"{money_prefix}{unit_price:,.{digits}f}", normal_style),
+            Paragraph(f"{money_prefix}{line_total:,.{digits}f}", normal_style),
         ])
     
     # If no items, add placeholder
@@ -297,9 +304,9 @@ def generate_purchase_order_pdf(
     # ===== TOTALS SECTION =====
     story.append(Spacer(1, 5*mm))
     
-    subtotal = order_data.get('subtotal_cents', 0) / 100
-    tax = order_data.get('tax_cents', 0) / 100
-    total = order_data.get('total_cents', 0) / 100
+    subtotal = order_data.get('subtotal_cents', 0) / factor
+    tax = order_data.get('tax_cents', 0) / factor
+    total = order_data.get('total_cents', 0) / factor
     
     totals_style = ParagraphStyle(
         'Totals',
@@ -319,14 +326,14 @@ def generate_purchase_order_pdf(
     )
     
     totals_data = [
-        ["", "", "", "", Paragraph("Subtotal:", totals_style), Paragraph(f"${subtotal:,.2f}", totals_style)],
+        ["", "", "", "", Paragraph("Subtotal:", totals_style), Paragraph(f"{money_prefix}{subtotal:,.{digits}f}", totals_style)],
     ]
     if tax > 0:
         totals_data.append(
-            ["", "", "", "", Paragraph("Tax:", totals_style), Paragraph(f"${tax:,.2f}", totals_style)]
+            ["", "", "", "", Paragraph("Tax:", totals_style), Paragraph(f"{money_prefix}{tax:,.{digits}f}", totals_style)]
         )
     totals_data.append(
-        ["", "", "", "", Paragraph("<b>TOTAL:</b>", totals_style), Paragraph(f"${total:,.2f}", total_bold_style)]
+        ["", "", "", "", Paragraph("<b>TOTAL:</b>", totals_style), Paragraph(f"{money_prefix}{total:,.{digits}f}", total_bold_style)]
     )
     
     totals_table = Table(

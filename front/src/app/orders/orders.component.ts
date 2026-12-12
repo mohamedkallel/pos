@@ -33,6 +33,7 @@ import { OrderPaymentModalComponent } from './order-payment-modal.component';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { intlLocaleFromTranslate } from '../shared/intl-locale';
 import { currencySymbolFromIsoCode } from '../shared/currency-symbol';
+import { minorFractionDigits, minorToMajor } from '../shared/money';
 import {
   ColDef,
   ModuleRegistry,
@@ -76,7 +77,7 @@ ModuleRegistry.registerModules([
 
         <div class="content">
           @if (canMarkPaid() && canUpdateStatus()) {
-            <app-offline-cash-sale />
+            <app-offline-cash-sale [currencyCode]="currencyCode()" />
           }
           @if (loading()) {
             <div class="empty-state"><p>{{ 'ORDERS.LOADING' | translate }}</p></div>
@@ -2758,9 +2759,10 @@ export class OrdersComponent implements OnInit, OnDestroy {
           style: 'currency',
           currency: currencyCode,
           currencyDisplay: 'symbol'
-        }).format(value / 100);
+        }).format(minorToMajor(value, currencyCode));
       }
-      return `${currencySymbol}${(value / 100).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const digits = minorFractionDigits(currencyCode);
+      return `${currencySymbol}${minorToMajor(value, currencyCode).toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
     };
     return [
       {
@@ -4462,9 +4464,9 @@ export class OrdersComponent implements OnInit, OnDestroy {
         style: 'currency',
         currency: currencyCode,
         currencyDisplay: 'symbol'
-      }).format(priceCents / 100);
+      }).format(minorToMajor(priceCents, currencyCode));
     }
-    return `${currencySymbol}${(priceCents / 100).toFixed(2)}`;
+    return `${currencySymbol}${minorToMajor(priceCents, currencyCode).toFixed(minorFractionDigits(currencyCode))}`;
   }
 
   formatExactTime(dateString: string): string {

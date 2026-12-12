@@ -31,6 +31,7 @@ import {
   normalizePriceDisplayMode,
   PriceDisplayMode,
 } from '../shared/price-display';
+import { minorToMajor } from '../shared/money';
 
 interface CartItem {
   product: Product;
@@ -1308,7 +1309,7 @@ export class MenuComponent implements OnInit, OnDestroy {
       style: 'currency',
       currency: currencyCode,
       currencyDisplay: 'symbol',
-    }).format(priceCents / 100);
+    }).format(minorToMajor(priceCents, currencyCode));
   }
 
   /** Unit price for menu cards (may be net when exclusive); billing uses price_cents. */

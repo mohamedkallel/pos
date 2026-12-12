@@ -33,6 +33,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { LanguageService } from '../services/language.service';
 import { intlLocaleFromTranslate } from '../shared/intl-locale';
 import { currencySymbolFromIsoCode } from '../shared/currency-symbol';
+import { minorFractionDigits, minorToMajor } from '../shared/money';
 import {
   ReportsDatePreset,
   computeReportsDatePresetRange,
@@ -629,9 +630,9 @@ export class ReportsComponent implements OnInit {
         style: 'currency',
         currency: code,
         currencyDisplay: 'symbol',
-      }).format(cents / 100);
+      }).format(minorToMajor(cents, code));
     }
-    return `${this.currency()}${(cents / 100).toFixed(2)}`;
+    return `${this.currency()}${minorToMajor(cents, code).toFixed(minorFractionDigits(code))}`;
   }
 
   formatShortDate(iso: string): string {

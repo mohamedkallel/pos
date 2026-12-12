@@ -15,6 +15,7 @@ from sqlmodel import Session, select
 
 from . import email_service as email_svc
 from . import models
+from .money import format_minor_amount
 from .fiscal_invoice_service import fiscal_invoice_public_dict, get_fiscal_alta
 from .order_payment_service import (
     order_due_cents,
@@ -27,8 +28,8 @@ from .print_service import precuenta_disclaimer_enabled, precuenta_disclaimer_te
 logger = logging.getLogger(__name__)
 
 
-def _fmt_money(cents: int) -> str:
-    return f"{(cents or 0) / 100:.2f}"
+def _fmt_money(cents: int, currency_code: str | None = None) -> str:
+    return format_minor_amount(cents, currency_code)
 
 
 def _item_modifier_line(item: models.OrderItem) -> str:
@@ -54,6 +55,10 @@ def build_order_invoice_html(
     """Return (subject, html_content, text_content) for the invoice email."""
     business = (tenant.name or "Satisfecho").strip() or "Satisfecho"
     currency = (getattr(tenant, "currency_code", None) or "EUR").strip() or "EUR"
+
+    def _fmt_money(cents: int, currency_code: str | None = currency) -> str:
+        return format_minor_amount(cents, currency_code)
+
     order_id = order.id or 0
     subject = f"{business}: Invoice / Factura #{order_id}"
 

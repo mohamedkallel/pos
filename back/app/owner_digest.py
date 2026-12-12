@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from sqlmodel import Session, select
 
 from . import models
+from .money import format_minor_amount
 from .reports_routes import REVENUE_STATUSES, _build_report_payload, _revenue_date
 
 logger = logging.getLogger(__name__)
@@ -138,8 +139,8 @@ def _channel_bucket(order: models.Order, table: models.Table | None) -> str:
     return "dine_in"
 
 
-def _format_money_cents(cents: int) -> str:
-    return f"{cents / 100.0:,.2f}"
+def _format_money_cents(cents: int, currency_code: str | None = None) -> str:
+    return format_minor_amount(cents, currency_code)
 
 
 def build_digest_payload(
@@ -236,7 +237,7 @@ def render_digest_email(
     name = (tenant.name or "Restaurant").strip() or "Restaurant"
     day_s = payload.report_day.isoformat()
     subject = f"{name}: daily digest {day_s}"
-    revenue = _format_money_cents(payload.total_revenue_cents)
+    revenue = _format_money_cents(payload.total_revenue_cents, tenant.currency_code)
     channel_line = (
         f"Channels: dine-in {payload.dine_in_orders}, "
         f"take-away {payload.takeaway_orders}, "

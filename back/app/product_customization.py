@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from sqlmodel import Session, select
 
 from . import models
+from .money import format_minor_amount
 
 # Max text answer length (public menu); aligns with light hardening in docs/0031.
 MAX_TEXT_CUSTOMIZATION_LEN = 500
@@ -72,19 +73,20 @@ def choice_options_delta_map(options: dict | list | None) -> dict[str, int]:
     return {label: delta for label, delta in choice_options_entries(options)}
 
 
-def format_delta_for_summary(delta_cents: int) -> str:
-    """Human-readable signed major-unit amount, e.g. +1.00 or -0.50."""
+def format_delta_for_summary(delta_cents: int, currency_code: str | None = None) -> str:
+    """Human-readable signed major-unit amount, e.g. +1.00 or -0.500."""
     sign = "+" if delta_cents >= 0 else "-"
-    major = abs(delta_cents) / 100
-    if major == int(major):
-        return f"{sign}{int(major)}.00"
-    return f"{sign}{major:.2f}"
+    return f"{sign}{format_minor_amount(abs(delta_cents), currency_code)}"
 
 
-def format_choice_label_for_summary(label: str, delta_cents: int) -> str:
+def format_choice_label_for_summary(
+    label: str,
+    delta_cents: int,
+    currency_code: str | None = None,
+) -> str:
     if not delta_cents:
         return label
-    return f"{label} ({format_delta_for_summary(delta_cents)})"
+    return f"{label} ({format_delta_for_summary(delta_cents, currency_code)})"
 
 
 def compute_customization_price_delta_cents(
@@ -139,6 +141,8 @@ def validate_and_normalize_customization_answers(
         return None, None, 0
 
     q_by_id = {q.id: q for q in questions if q.id is not None}
+    tenant = session.get(models.Tenant, tenant_id)
+    currency_code = tenant.currency_code if tenant else None
     if not raw_answers:
         raw_answers = {}
 
@@ -273,7 +277,10 @@ def validate_and_normalize_customization_answers(
                 unique.sort()
                 normalized[qid] = unique
                 pretty = ", ".join(
-                    format_choice_label_for_summary(u, delta_by_label.get(u, 0)) for u in unique
+                    format_choice_label_for_summary(
+                        u, delta_by_label.get(u, 0), currency_code
+                    )
+                    for u in unique
                 )
                 summary_parts.append(f"{q.label}: {pretty}")
             else:
@@ -290,7 +297,7 @@ def validate_and_normalize_customization_answers(
                     )
                 normalized[qid] = s
                 summary_parts.append(
-                    f"{q.label}: {format_choice_label_for_summary(s, delta_by_label.get(s, 0))}"
+                    f"{q.label}: {format_choice_label_for_summary(s, delta_by_label.get(s, 0), currency_code)}"
                 )
 
     if not normalized:

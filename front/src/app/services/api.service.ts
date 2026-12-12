@@ -543,6 +543,7 @@ export interface CourierOrderSummary {
   courier_user_id?: number | null;
   order_channel?: string | null;
   total_cents?: number;
+  currency_code?: string | null;
   allowed_actions?: string[];
 }
 
@@ -2160,6 +2161,7 @@ export interface PublicDeliveryTrackStatus {
   subtotal_cents: number;
   delivery_fee_cents: number;
   total_cents: number;
+  currency_code?: string | null;
   created_at?: string | null;
   updated_hint?: string | null;
 }

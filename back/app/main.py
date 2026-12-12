@@ -1762,6 +1762,7 @@ def get_public_delivery_order_status(
         "subtotal_cents": subtotal,
         "delivery_fee_cents": fee,
         "total_cents": subtotal + fee,
+        "currency_code": tenant.currency_code if tenant else None,
         "created_at": order.created_at.isoformat() if order.created_at else None,
         "updated_hint": order.paid_at.isoformat() if order.paid_at else (
             order.created_at.isoformat() if order.created_at else None
@@ -8588,11 +8589,13 @@ def _courier_load_delivery_order(
     ).first()
 
 
-def _courier_pickup_context(session: Session, tenant_id: int) -> tuple[str | None, str | None]:
+def _courier_pickup_context(
+    session: Session, tenant_id: int
+) -> tuple[str | None, str | None, str | None]:
     tenant = session.get(models.Tenant, tenant_id)
     if not tenant:
-        return None, None
-    return tenant.name, tenant.address
+        return None, None, None
+    return tenant.name, tenant.address, tenant.currency_code
 
 
 def _courier_order_base_query(tenant_id: int):
@@ -8627,6 +8630,7 @@ def _serialize_courier_order_summary(
     pickup_name: str | None,
     pickup_address: str | None,
     courier_user_id: int | None = None,
+    currency_code: str | None = None,
 ) -> dict:
     all_items = session.exec(
         select(models.OrderItem).where(models.OrderItem.order_id == order.id)
@@ -8649,6 +8653,7 @@ def _serialize_courier_order_summary(
         "courier_user_id": getattr(order, "courier_user_id", None),
         "order_channel": _order_channel_value(order),
         "total_cents": total_cents,
+        "currency_code": currency_code,
     }
     if courier_user_id is not None:
         row["allowed_actions"] = _courier_allowed_actions(
@@ -8664,6 +8669,7 @@ def _serialize_courier_order_detail(
     pickup_name: str | None,
     pickup_address: str | None,
     courier_user_id: int | None = None,
+    currency_code: str | None = None,
 ) -> dict:
     all_items = session.exec(
         select(models.OrderItem).where(models.OrderItem.order_id == order.id)
@@ -8697,6 +8703,7 @@ def _serialize_courier_order_detail(
         "courier_user_id": getattr(order, "courier_user_id", None),
         "external_order_ref": order.external_order_ref,
         "total_cents": total_cents,
+        "currency_code": currency_code,
         "items": items_json,
     }
     if courier_user_id is not None:
@@ -8718,7 +8725,7 @@ def courier_list_orders(
     """
     tenant_id = current_user.tenant_id
     assert tenant_id is not None
-    pickup_name, pickup_address = _courier_pickup_context(session, tenant_id)
+    pickup_name, pickup_address, currency_code = _courier_pickup_context(session, tenant_id)
     orders = session.exec(_courier_order_base_query(tenant_id)).all()
     result: list[dict] = []
     for order in orders:
@@ -8728,6 +8735,7 @@ def courier_list_orders(
             pickup_name=pickup_name,
             pickup_address=pickup_address,
             courier_user_id=current_user.id,
+            currency_code=currency_code,
         )
         if row:
             result.append(row)
@@ -8746,13 +8754,14 @@ def courier_get_order(
     order = _courier_load_delivery_order(session, tenant_id, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    pickup_name, pickup_address = _courier_pickup_context(session, tenant_id)
+    pickup_name, pickup_address, currency_code = _courier_pickup_context(session, tenant_id)
     detail = _serialize_courier_order_detail(
         session,
         order,
         pickup_name=pickup_name,
         pickup_address=pickup_address,
         courier_user_id=current_user.id,
+        currency_code=currency_code,
     )
     if not detail:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -8834,13 +8843,14 @@ def courier_order_action(
         table_id=order.table_id,
     )
 
-    pickup_name, pickup_address = _courier_pickup_context(session, tenant_id)
+    pickup_name, pickup_address, currency_code = _courier_pickup_context(session, tenant_id)
     detail = _serialize_courier_order_detail(
         session,
         order,
         pickup_name=pickup_name,
         pickup_address=pickup_address,
         courier_user_id=current_user.id,
+        currency_code=currency_code,
     )
     if not detail:
         raise HTTPException(status_code=404, detail="Order not found")

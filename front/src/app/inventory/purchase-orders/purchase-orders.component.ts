@@ -14,6 +14,7 @@ import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators, F
 import { SidebarComponent } from '../../shared/sidebar.component';
 import { FocusFirstInputDirective } from '../../shared/focus-first-input.directive';
 import { InventoryService } from '../inventory.service';
+import { majorToMinor, minorInputStep, minorToMajor } from '../../shared/money';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import {
   PurchaseOrder,
@@ -274,7 +275,7 @@ import {
                         </div>
                         <div class="item-cost">
                           <label>{{ 'INVENTORY.PURCHASE_ORDERS.UNIT_COST' | translate }}</label>
-                          <input type="number" formControlName="unit_cost_dollars" min="0" step="0.01" placeholder="0.00" />
+                          <input type="number" formControlName="unit_cost_dollars" min="0" [step]="costInputStep()" placeholder="0.00" />
                         </div>
                         <div class="item-total">
                           <label>{{ 'INVENTORY.COMMON.TOTAL' | translate }}</label>
@@ -447,6 +448,10 @@ export class PurchaseOrdersComponent implements OnInit {
     this.itemsArray.removeAt(index);
   }
 
+  costInputStep(): string {
+    return minorInputStep(this.inventoryService.tenantCurrencyCode());
+  }
+
   onItemSelected(index: number) {
     const itemId = this.itemsArray.at(index).get('inventory_item_id')?.value;
     if (itemId) {
@@ -454,7 +459,7 @@ export class PurchaseOrdersComponent implements OnInit {
       if (invItem) {
         this.itemsArray.at(index).patchValue({
           unit: invItem.unit || 'piece',
-          unit_cost_dollars: (invItem.average_cost_cents || 0) / 100,
+          unit_cost_dollars: minorToMajor(invItem.average_cost_cents || 0, this.inventoryService.tenantCurrencyCode()),
         });
       }
     }
@@ -464,7 +469,7 @@ export class PurchaseOrdersComponent implements OnInit {
     const itemCtrl = this.itemsArray.at(index);
     const qty = itemCtrl.get('quantity_ordered')?.value || 0;
     const costDollars = itemCtrl.get('unit_cost_dollars')?.value || 0;
-    return Math.round(qty * costDollars * 100); // Return in cents
+    return majorToMinor(qty * costDollars, this.inventoryService.tenantCurrencyCode());
   }
 
   submitCreateForm() {
@@ -480,7 +485,7 @@ export class PurchaseOrdersComponent implements OnInit {
         inventory_item_id: +item.inventory_item_id,
         quantity_ordered: +item.quantity_ordered,
         unit: item.unit as UnitOfMeasure,
-        unit_cost_cents: Math.round(+item.unit_cost_dollars * 100), // Convert dollars to cents
+        unit_cost_cents: majorToMinor(+item.unit_cost_dollars, this.inventoryService.tenantCurrencyCode()),
       })),
     };
 

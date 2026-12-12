@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from sqlmodel import Session, select
 
 from . import models
+from .money import format_minor_amount
 from .print_agent_version import agent_version_info
 
 # Agent considered online if heartbeat within this window.
@@ -322,8 +323,8 @@ def _default_role(job_type: str) -> str:
 RECEIPT_WIDTH = 32
 
 
-def _fmt_money(cents: int) -> str:
-    return f"{(cents or 0) / 100:.2f}"
+def _fmt_money(cents: int, currency_code: str | None = None) -> str:
+    return format_minor_amount(cents, currency_code)
 
 
 def _pad_columns(left: str, right: str, width: int = RECEIPT_WIDTH) -> str:
@@ -405,6 +406,7 @@ def _build_order_payload(session: Session, order: models.Order, job_type: str) -
     )
     width = thermal_paper_columns(paper_mm)
     sep = "-" * width
+    currency_code = getattr(tenant, "currency_code", None) if tenant else None
     business_name = (tenant.name or "").strip() if tenant else ""
     business_address = (tenant.address or "").strip() if tenant else ""
     tax_bits: list[str] = []
@@ -437,14 +439,18 @@ def _build_order_payload(session: Session, order: models.Order, job_type: str) -
         unit = int(line.get("price_cents") or 0)
         qty_name = f"{qty}x {line['name']}"
         if job_type == "receipt":
-            plain_lines.append(_pad_columns(qty_name, _fmt_money(qty * unit), width))
+            plain_lines.append(
+                _pad_columns(qty_name, _fmt_money(qty * unit, currency_code), width)
+            )
         else:
             plain_lines.append(qty_name)
         if line.get("notes"):
             plain_lines.append(f"  {line['notes']}")
     if job_type == "receipt":
         plain_lines.append(sep)
-        plain_lines.append(_pad_columns("TOTAL", _fmt_money(total_cents), width))
+        plain_lines.append(
+            _pad_columns("TOTAL", _fmt_money(total_cents, currency_code), width)
+        )
         try:
             from app.tse_service import get_sale_tse, receipt_fields_dict
 
