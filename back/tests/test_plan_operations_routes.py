@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from pg_client_mixin import PgClientTestCase
@@ -90,6 +90,29 @@ class TestPlanOperationsRoutes(PgClientTestCase):
         with patch.object(settings, "saas_feature_enforcement_enabled", False):
             response = self.client.get("/inventory/items", headers=self.headers)
         self.assertEqual(response.status_code, 200, response.text)
+
+    def test_core_stays_available_across_plan_lifecycle(self) -> None:
+        now = datetime.now(timezone.utc)
+        cases = (
+            ("none", None, None, 402),
+            ("trialing", now + timedelta(days=1), None, 200),
+            ("trialing", now - timedelta(days=1), None, 402),
+            ("active", None, now + timedelta(days=1), 200),
+            ("active", None, now - timedelta(days=1), 402),
+            ("grandfathered", None, None, 200),
+        )
+        with patch.object(settings, "saas_feature_enforcement_enabled", True):
+            for status, trial_end, subscription_end, paid_status in cases:
+                with self.subTest(status=status, paid_status=paid_status):
+                    self.tenant.saas_subscription_status = status
+                    self.tenant.saas_trial_ends_at = trial_end
+                    self.tenant.saas_subscription_ends_at = subscription_end
+                    self.session.add(self.tenant)
+                    self.session.commit()
+                    core = self.client.get("/tables", headers=self.headers)
+                    paid = self.client.get("/inventory/items", headers=self.headers)
+                    self.assertEqual(core.status_code, 200, core.text)
+                    self.assertEqual(paid.status_code, paid_status, paid.text)
 
     def test_group_sharing_requires_pro_for_both_restaurants(self) -> None:
         other = models.Tenant(name="Second Cafe", saas_subscription_status="grandfathered")
