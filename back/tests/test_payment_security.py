@@ -19,7 +19,9 @@ class TestPaymentSecurity(PgClientTestCase):
         self.setup_data()
 
     def setup_data(self):
-        self.tenant = models.Tenant(name="Test Restaurant", stripe_secret_key="sk_test_123")
+        self.tenant = models.Tenant(
+            name="Test Restaurant", stripe_secret_key="sk_test_123", currency_code="EUR"
+        )
         self.session.add(self.tenant)
         self.session.commit()
         self.session.refresh(self.tenant)
@@ -73,6 +75,7 @@ class TestPaymentSecurity(PgClientTestCase):
 
         mock_intent = MagicMock()
         mock_intent.status = "succeeded"
+        mock_intent.currency = "eur"
         mock_intent.amount = 100
         mock_intent.id = "pi_cheap_123"
         mock_intent.metadata = _stripe_metadata(order_id=str(order_id))
@@ -103,6 +106,7 @@ class TestPaymentSecurity(PgClientTestCase):
 
         mock_intent = MagicMock()
         mock_intent.status = "succeeded"
+        mock_intent.currency = "eur"
         mock_intent.amount = 10000
         mock_intent.id = "pi_wrong_order"
         mock_intent.metadata = _stripe_metadata(order_id="9999")
@@ -133,6 +137,7 @@ class TestPaymentSecurity(PgClientTestCase):
 
         mock_intent = MagicMock()
         mock_intent.status = "succeeded"
+        mock_intent.currency = "eur"
         mock_intent.amount = 10000
         mock_intent.id = "pi_no_meta_order"
         mock_intent.metadata = _stripe_metadata(tenant_id="1")
@@ -163,6 +168,7 @@ class TestPaymentSecurity(PgClientTestCase):
 
         mock_intent = MagicMock()
         mock_intent.status = "succeeded"
+        mock_intent.currency = "eur"
         mock_intent.amount = 10000
         mock_intent.id = "pi_correct"
         mock_intent.metadata = _stripe_metadata(order_id=str(order_id))
@@ -177,6 +183,118 @@ class TestPaymentSecurity(PgClientTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "paid")
+
+    @patch("stripe.PaymentIntent.retrieve")
+    def test_rejects_stripe_payment_in_wrong_currency(self, mock_retrieve):
+        response = self.client.post(
+            f"/menu/{self.table.token}/order",
+            json={"items": [{"product_id": self.product.id, "quantity": 1}]},
+        )
+        order_id = response.json()["order_id"]
+        intent = MagicMock(status="succeeded", amount=10000, currency="usd")
+        intent.metadata = _stripe_metadata(order_id=str(order_id))
+        mock_retrieve.return_value = intent
+
+        response = self.client.post(
+            f"/orders/{order_id}/confirm-payment",
+            params={"table_token": self.table.token, "payment_intent_id": "pi_wrong_currency"},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Currency", response.json()["detail"])
+
+    @patch("stripe.PaymentIntent.create")
+    @patch("app.main._revolut_create_order")
+    def test_tnd_online_checkout_is_hidden_and_rejected(self, mock_revolut, mock_stripe):
+        self.tenant.currency_code = "TND"
+        self.tenant.currency = "DT"
+        self.tenant.stripe_publishable_key = "pk_test_tnd"
+        self.tenant.revolut_merchant_secret = "revolut_test_tnd"
+        self.tenant.stripe_crypto_enabled = True
+        self.tenant.immediate_payment_required = True
+        self.session.add(self.tenant)
+        self.session.commit()
+
+        menu = self.client.get(f"/menu/{self.table.token}")
+        self.assertEqual(menu.status_code, 200, menu.text)
+        self.assertEqual(menu.json()["tenant_currency_code"], "TND")
+        self.assertIsNone(menu.json()["tenant_stripe_publishable_key"])
+        self.assertFalse(menu.json()["tenant_revolut_configured"])
+        self.assertFalse(menu.json()["tenant_stripe_crypto_configured"])
+        self.assertFalse(menu.json()["tenant_immediate_payment_required"])
+
+        response = self.client.post(
+            f"/menu/{self.table.token}/order",
+            json={"items": [{"product_id": self.product.id, "quantity": 1}]},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        order_id = response.json()["order_id"]
+        stripe_response = self.client.post(
+            f"/orders/{order_id}/create-payment-intent",
+            params={"table_token": self.table.token},
+        )
+        revolut_response = self.client.post(
+            f"/orders/{order_id}/create-revolut-order",
+            params={"table_token": self.table.token},
+        )
+        self.assertEqual(stripe_response.status_code, 400)
+        self.assertEqual(revolut_response.status_code, 400)
+        self.assertIn("TND", stripe_response.json()["detail"])
+        self.assertIn("TND", revolut_response.json()["detail"])
+        mock_stripe.assert_not_called()
+        mock_revolut.assert_not_called()
+
+    @patch("app.main._revolut_retrieve_order")
+    def test_rejects_revolut_payment_in_wrong_currency(self, mock_retrieve):
+        self.tenant.revolut_merchant_secret = "revolut_test"
+        self.session.add(self.tenant)
+        self.session.commit()
+        response = self.client.post(
+            f"/menu/{self.table.token}/order",
+            json={"items": [{"product_id": self.product.id, "quantity": 1}]},
+        )
+        order_id = response.json()["order_id"]
+        order = self.session.get(models.Order, order_id)
+        order.revolut_order_id = "rev_wrong_currency"
+        self.session.add(order)
+        self.session.commit()
+        mock_retrieve.return_value = {"state": "COMPLETED", "currency": "USD", "amount": 10000}
+
+        response = self.client.post(
+            f"/orders/{order_id}/confirm-revolut-payment",
+            params={"table_token": self.table.token},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Currency", response.json()["detail"])
+
+    @patch("stripe.PaymentIntent.retrieve")
+    @patch("app.main._revolut_retrieve_order")
+    def test_tnd_confirmations_do_not_settle(self, mock_revolut, mock_stripe):
+        self.tenant.currency_code = "TND"
+        self.tenant.revolut_merchant_secret = "revolut_test_tnd"
+        self.session.add(self.tenant)
+        self.session.commit()
+        response = self.client.post(
+            f"/menu/{self.table.token}/order",
+            json={"items": [{"product_id": self.product.id, "quantity": 1}]},
+        )
+        order_id = response.json()["order_id"]
+        order = self.session.get(models.Order, order_id)
+        order.revolut_order_id = "rev_tnd"
+        self.session.add(order)
+        self.session.commit()
+
+        stripe_response = self.client.post(
+            f"/orders/{order_id}/confirm-payment",
+            params={"table_token": self.table.token, "payment_intent_id": "pi_tnd"},
+        )
+        revolut_response = self.client.post(
+            f"/orders/{order_id}/confirm-revolut-payment",
+            params={"table_token": self.table.token},
+        )
+        self.assertEqual(stripe_response.status_code, 400)
+        self.assertEqual(revolut_response.status_code, 400)
+        mock_stripe.assert_not_called()
+        mock_revolut.assert_not_called()
 
     @patch("stripe.PaymentIntent.create")
     def test_create_payment_intent_body_contract(self, mock_create):
@@ -276,6 +394,7 @@ class TestPaymentSecurity(PgClientTestCase):
 
         mock_intent = MagicMock()
         mock_intent.status = "succeeded"
+        mock_intent.currency = "eur"
         mock_intent.amount = 10000
         mock_intent.id = "pi_crypto_ok"
         mock_intent.metadata = _stripe_metadata(order_id=str(order_id), pay_kind="crypto")

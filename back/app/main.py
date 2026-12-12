@@ -308,6 +308,19 @@ def _get_stripe_currency_code(currency_symbol: str | None) -> str | None:
     return None
 
 
+def _checkout_currency(tenant: models.Tenant) -> str:
+    """ISO currency sent to payment providers, including legacy tenant settings."""
+    code = (tenant.currency_code or "").strip()
+    if code:
+        return code.upper()
+    return (_get_stripe_currency_code(tenant.currency) or settings.stripe_currency).upper()
+
+
+def _online_checkout_currency_supported(currency: str) -> bool:
+    """TND checkout is withheld until both Merchant providers support millimes."""
+    return currency.upper() != "TND"
+
+
 def _get_requested_language(
     request: Request,
     lang: str | None = Query(None, description="Language code (e.g. en, es, zh-CN)"),
@@ -1420,6 +1433,8 @@ def _tenant_stripe_crypto_configured(tenant: models.Tenant | None) -> bool:
     """True when owner enabled crypto and Stripe keys exist (tenant or platform fallback)."""
     if tenant is None or not getattr(tenant, "stripe_crypto_enabled", False):
         return False
+    if not _online_checkout_currency_supported(_checkout_currency(tenant)):
+        return False
     secret = (
         (tenant.stripe_secret_key or "").strip()
         or (settings.stripe_secret_key or "").strip()
@@ -1871,11 +1886,14 @@ def create_public_satisfecho_delivery_order(
     subtotal_cents = sum((item.price_cents or 0) * item.quantity for item in items)
     delivery_fee = order_delivery_fee_cents(order)
     total_cents = subtotal_cents + delivery_fee
-    revolut_configured = bool(
+    checkout_supported = _online_checkout_currency_supported(_checkout_currency(tenant))
+    revolut_configured = checkout_supported and bool(
         (tenant.revolut_merchant_secret and tenant.revolut_merchant_secret.strip())
         or (settings.revolut_merchant_secret and settings.revolut_merchant_secret.strip())
     )
-    stripe_key = tenant.stripe_publishable_key or settings.stripe_publishable_key or None
+    stripe_key = (
+        tenant.stripe_publishable_key or settings.stripe_publishable_key or None
+    ) if checkout_supported else None
 
     return {
         "id": order.id,
@@ -14800,10 +14818,11 @@ def get_menu(
         )[0],
         "tenant_currency": _menu_cc[1],
         "tenant_stripe_publishable_key": tenant.stripe_publishable_key
-        if tenant
+        if tenant and _online_checkout_currency_supported(_checkout_currency(tenant))
         else None,
         "tenant_revolut_configured": bool(
             tenant
+            and _online_checkout_currency_supported(_checkout_currency(tenant))
             and (
                 (tenant.revolut_merchant_secret and tenant.revolut_merchant_secret.strip())
                 or (settings.revolut_merchant_secret and settings.revolut_merchant_secret.strip())
@@ -14811,7 +14830,7 @@ def get_menu(
         ),
         "tenant_stripe_crypto_configured": _tenant_stripe_crypto_configured(tenant),
         "tenant_immediate_payment_required": tenant.immediate_payment_required
-        if tenant
+        if tenant and _online_checkout_currency_supported(_checkout_currency(tenant))
         else False,
         "tenant_public_background_color": tenant.public_background_color if tenant else None,
         "tenant_public_primary_color": getattr(tenant, "public_primary_color", None) if tenant else None,
@@ -15067,13 +15086,18 @@ def delete_table_cart_item(
 
 def _public_menu_payment_options(tenant: models.Tenant | None) -> dict:
     """Read-only payment labels for customer-facing display (#434)."""
+    checkout_supported = bool(
+        tenant and _online_checkout_currency_supported(_checkout_currency(tenant))
+    )
     stripe_ok = bool(
-        tenant
+        checkout_supported
+        and tenant
         and tenant.stripe_publishable_key
         and str(tenant.stripe_publishable_key).strip()
     )
     revolut_ok = bool(
-        tenant
+        checkout_supported
+        and tenant
         and (
             (tenant.revolut_merchant_secret and tenant.revolut_merchant_secret.strip())
             or (settings.revolut_merchant_secret and settings.revolut_merchant_secret.strip())
@@ -19627,18 +19651,12 @@ def create_payment_intent(
             status_code=400, detail="Stripe not configured for this tenant"
         )
 
-    # Resolve Stripe currency:
-    # 1) tenant.currency_code (ISO 4217) if set
-    # 2) legacy tenant.currency symbol mapping
-    # 3) global default settings.stripe_currency
-    tenant_currency_code = tenant.currency_code
-    if tenant_currency_code and isinstance(tenant_currency_code, str):
-        stripe_currency = tenant_currency_code.strip().lower()
-    else:
-        currency_symbol = tenant.currency if tenant.currency else None
-        stripe_currency = (
-            _get_stripe_currency_code(currency_symbol) or settings.stripe_currency
-        ).lower()
+    stripe_currency = _checkout_currency(tenant).lower()
+    if not _online_checkout_currency_supported(stripe_currency):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Stripe checkout is unavailable for {stripe_currency.upper()}",
+        )
 
     try:
         # Use tenant-specific Stripe key
@@ -19716,6 +19734,12 @@ def confirm_payment(
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant not found")
 
+    if not _online_checkout_currency_supported(_checkout_currency(tenant)):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Stripe checkout is unavailable for {_checkout_currency(tenant)}",
+        )
+
     # Use tenant-specific Stripe keys, fallback to global config
     stripe_secret_key = tenant.stripe_secret_key or settings.stripe_secret_key
     if not stripe_secret_key:
@@ -19738,6 +19762,11 @@ def confirm_payment(
             raise HTTPException(
                 status_code=400,
                 detail="Payment mismatch: Payment does not belong to this order",
+            )
+        if str(intent.currency or "").upper() != _checkout_currency(tenant):
+            raise HTTPException(
+                status_code=400,
+                detail="Payment mismatch: Currency does not match restaurant currency",
             )
 
         # Idempotent: same PaymentIntent already recorded
@@ -19922,13 +19951,12 @@ def create_revolut_order(
             status_code=400, detail="Revolut is not configured for this tenant"
         )
 
-    currency = "EUR"
-    if tenant.currency_code and isinstance(tenant.currency_code, str):
-        currency = tenant.currency_code.strip().upper()
-    else:
-        c = _get_stripe_currency_code(tenant.currency) or settings.stripe_currency
-        if c:
-            currency = c.upper()
+    currency = _checkout_currency(tenant)
+    if not _online_checkout_currency_supported(currency):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Revolut checkout is unavailable for {currency}",
+        )
 
     redirect_url = None
     cancel_url = None
@@ -20019,6 +20047,12 @@ def confirm_revolut_payment(
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant not found")
 
+    if not _online_checkout_currency_supported(_checkout_currency(tenant)):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Revolut checkout is unavailable for {_checkout_currency(tenant)}",
+        )
+
     revolut_secret = tenant.revolut_merchant_secret or settings.revolut_merchant_secret
     if not revolut_secret or not revolut_secret.strip():
         raise HTTPException(
@@ -20041,6 +20075,11 @@ def confirm_revolut_payment(
         raise HTTPException(
             status_code=400,
             detail=f"Revolut order not completed (state: {state})",
+        )
+    if str(rev_order.get("currency") or "").upper() != _checkout_currency(tenant):
+        raise HTTPException(
+            status_code=400,
+            detail="Payment mismatch: Currency does not match restaurant currency",
         )
 
     items = session.exec(

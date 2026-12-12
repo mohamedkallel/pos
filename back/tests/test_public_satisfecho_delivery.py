@@ -17,6 +17,7 @@ class TestPublicSatisfechoDelivery(PgClientTestCase):
             address="Restaurant St 1",
             stripe_secret_key="sk_test_public_sd",
             stripe_publishable_key="pk_test_public_sd",
+            currency_code="EUR",
         )
         self.session.add(self.tenant)
         self.session.commit()
@@ -260,6 +261,7 @@ class TestPublicSatisfechoDelivery(PgClientTestCase):
 
         mock_intent = MagicMock()
         mock_intent.status = "succeeded"
+        mock_intent.currency = "eur"
         mock_intent.amount = 1200
         mock_intent.id = "pi_delivery_ok"
         mock_intent.metadata = {"order_id": str(order_id)}
@@ -304,6 +306,7 @@ class TestPublicSatisfechoDelivery(PgClientTestCase):
 
         mock_intent = MagicMock()
         mock_intent.status = "succeeded"
+        mock_intent.currency = "eur"
         mock_intent.amount = 1500
         mock_intent.id = "pi_delivery_fee"
         mock_intent.metadata = {"order_id": str(order_id)}

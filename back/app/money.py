@@ -4,6 +4,8 @@ Amounts stay in the currency's minor unit. Euros use cents (100).
 Tunisian dinars use millimes (1000). Zero-decimal currencies use 1.
 """
 
+from decimal import Decimal
+
 _FACTOR_BY_CODE = {
     "TND": 1000,
     "BHD": 1000,
@@ -31,5 +33,5 @@ def minor_fraction_digits(currency_code: str | None) -> int:
 def format_minor_amount(amount_minor: int | None, currency_code: str | None = None) -> str:
     factor = minor_unit_factor(currency_code)
     digits = minor_fraction_digits(currency_code)
-    value = (amount_minor or 0) / factor
+    value = Decimal(amount_minor or 0) / factor
     return f"{value:.{digits}f}"
