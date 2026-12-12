@@ -2,7 +2,7 @@
 /**
  * Puppeteer smoke: Free signup access and optional Pro upgrade screen.
  *
- * When SAAS_PAYWALL_ENABLED=true:
+ * When SAAS_FEATURE_ENFORCEMENT_ENABLED=true (or the legacy paywall is enabled):
  *   register a tenant → login → dashboard → optional Pro upgrade screen → dashboard.
  * When paywall is off (local default): skip with exit 0 and a clear message.
  *
@@ -18,7 +18,7 @@
  *   HEADLESS           Default headless; set 0/false/no for a visible browser
  *
  * Enable for local runs (do not leave on for demo workflows):
- *   Set SAAS_PAYWALL_ENABLED=true in config.env, then recreate `back` with env-file:
+ *   Set SAAS_FEATURE_ENFORCEMENT_ENABLED=true in config.env, then recreate `back` with env-file:
  *   docker compose --env-file config.env -f docker-compose.yml -f docker-compose.dev.yml up -d back
  */
 
@@ -150,9 +150,9 @@ async function main() {
   }
 
   console.log('GET /api/saas/config:', JSON.stringify(config));
-  if (!config.enabled) {
+  if (!config.enabled && !config.feature_enforcement_enabled) {
     const msg =
-      'SKIP: SaaS plan display is disabled. Set SAAS_PAYWALL_ENABLED=true in config.env, then: ' +
+      'SKIP: SaaS plan display is disabled. Set SAAS_FEATURE_ENFORCEMENT_ENABLED=true in config.env, then: ' +
       'docker compose --env-file config.env -f docker-compose.yml -f docker-compose.dev.yml up -d back. ' +
       'See docs/0052-saas-signup-paywall.md and docs/testing.md.';
     console.log(msg);
@@ -187,12 +187,14 @@ async function main() {
   await verifyOwnerEmail(baseUrl, email, verifyCode);
   console.log('   Email verified.');
 
-  const browser = await puppeteer.launch({
-    executablePath: CHROME_PATH,
-    headless,
-    defaultViewport: headless ? { width: 1280, height: 720 } : null,
-    args: ['--no-sandbox', '--disable-setuid-sandbox'],
-  });
+  const browser = process.env.PUPPETEER_BROWSER_URL
+    ? await puppeteer.connect({ browserURL: process.env.PUPPETEER_BROWSER_URL })
+    : await puppeteer.launch({
+        executablePath: CHROME_PATH,
+        headless,
+        defaultViewport: headless ? { width: 1280, height: 720 } : null,
+        args: ['--no-sandbox', '--disable-setuid-sandbox'],
+      });
   const page = await browser.newPage();
   page.on('console', (msg) => {
     if (msg.type() === 'error') console.log('[browser error]', msg.text());
@@ -261,7 +263,9 @@ async function main() {
     console.error('FAIL:', err.message);
     process.exitCode = 1;
   } finally {
-    await browser.close();
+    await page.close();
+    if (process.env.PUPPETEER_BROWSER_URL) browser.disconnect();
+    else await browser.close();
   }
 }
 
