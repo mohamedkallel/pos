@@ -49,3 +49,7 @@ Planning source for [the offer epic](https://github.com/mohamedkallel/pos/issues
 | Money | `main.py` payment and invoice routes, `order_payment_service.py`, provider integrations | Order payment dialog, invoice actions, public checkout |
 
 Rollout starts with enforcement disabled while the route matrix and tests are completed. Before enabling it, verify Free, trial Pro, active Pro, expired Pro and grandfathered tenants through backend authorization tests and relevant browser smoke tests. Check the Angular compiler and container logs after each implementation slice.
+
+## Activation
+
+Set `SAAS_FEATURE_ENFORCEMENT_ENABLED=true` in the deployment environment after the route and browser checks pass. This replaces the legacy blanket `SAAS_PAYWALL_ENABLED` gate with capability checks. Keep the legacy flag off for Free table service. Verify `/saas/subscription` reports the expected `effective_plan`, `entitlements`, and `feature_enforcement_enabled` for representative Free and Pro owners. Confirm Free table orders and basic settlement, then verify each paid route returns HTTP 402 with `plan_upgrade_required`. Check frontend and backend logs after enabling the flag. To suspend enforcement without altering subscription or restaurant data, set the flag to `false` and recreate the backend container.
