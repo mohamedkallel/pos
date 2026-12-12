@@ -50,6 +50,7 @@ class TestPlanOperationsRoutes(PgClientTestCase):
             ("/staff-contract-templates", "staff_contracts"),
             ("/restaurant-group", "restaurant_groups"),
             ("/hub-fulfillments", "restaurant_groups"),
+            ("/orders/1/payments", "split_bill"),
         )
         with patch.object(settings, "saas_feature_enforcement_enabled", True):
             for path, capability in paths_and_capabilities:
@@ -71,6 +72,14 @@ class TestPlanOperationsRoutes(PgClientTestCase):
             )
         self.assertEqual(inventory.status_code, 200, inventory.text)
         self.assertEqual(reports.status_code, 200, reports.text)
+
+    def test_free_tenant_cannot_join_tables(self) -> None:
+        with patch.object(settings, "saas_feature_enforcement_enabled", True):
+            response = self.client.post(
+                "/table-groups", json={"table_ids": [1, 2]}, headers=self.headers
+            )
+        self.assertEqual(response.status_code, 402, response.text)
+        self.assertEqual(response.json()["detail"]["capability"], "joined_tables")
 
     def test_enforcement_off_keeps_existing_access(self) -> None:
         with patch.object(settings, "saas_feature_enforcement_enabled", False):

@@ -10981,7 +10981,7 @@ def _table_has_live_party(session: Session, table: models.Table) -> bool:
     return False
 
 
-@app.post("/table-groups")
+@app.post("/table-groups", dependencies=[Depends(require_plan_capability("joined_tables"))])
 @limiter.limit(
     f"{getattr(settings, 'rate_limit_admin_per_minute', 30)}/minute",
     key_func=_rate_limit_key_user,
@@ -11263,7 +11263,7 @@ def combine_table_open_orders(
     )
 
 
-@app.delete("/table-groups/{group_id}")
+@app.delete("/table-groups/{group_id}", dependencies=[Depends(require_plan_capability("joined_tables"))])
 @limiter.limit(
     f"{getattr(settings, 'rate_limit_admin_per_minute', 30)}/minute",
     key_func=_rate_limit_key_user,
@@ -17155,7 +17155,7 @@ def mark_order_paid(
     }
 
 
-@app.get("/orders/{order_id}/payments")
+@app.get("/orders/{order_id}/payments", dependencies=[Depends(require_plan_capability("split_bill"))])
 def get_order_payments(
     order_id: int,
     current_user: Annotated[models.User, Depends(require_permission(Permission.ORDER_READ))],
@@ -17363,7 +17363,7 @@ def post_client_error(
     return {"ok": True, "request_id": rid or None}
 
 
-@app.post("/orders/{order_id}/payments")
+@app.post("/orders/{order_id}/payments", dependencies=[Depends(require_plan_capability("split_bill"))])
 def post_order_payment(
     order_id: int,
     body: models.OrderPaymentCreate,
@@ -17466,7 +17466,7 @@ def post_order_payment(
     }
 
 
-@app.delete("/orders/{order_id}/payments/{payment_id}")
+@app.delete("/orders/{order_id}/payments/{payment_id}", dependencies=[Depends(require_plan_capability("split_bill"))])
 def delete_order_payment(
     order_id: int,
     payment_id: int,
