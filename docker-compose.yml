@@ -33,6 +33,7 @@ services:
       - EMAIL_FROM_NAME=${EMAIL_FROM_NAME:-POS2 System}
       # Platform SaaS paywall (from --env-file config.env). Default off for local/demo.
       - SAAS_PAYWALL_ENABLED=${SAAS_PAYWALL_ENABLED:-false}
+      - SAAS_FEATURE_ENFORCEMENT_ENABLED=${SAAS_FEATURE_ENFORCEMENT_ENABLED:-false}
       - SAAS_TRIAL_DAYS=${SAAS_TRIAL_DAYS:-14}
       - SAAS_PLAN_PRICE_CENTS=${SAAS_PLAN_PRICE_CENTS:-4900}
       - SAAS_PLAN_CURRENCY=${SAAS_PLAN_CURRENCY:-eur}
