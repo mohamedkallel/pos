@@ -166,7 +166,8 @@ jobs:
           wait_http() {
             url="$1"
             accept="$2"
-            for _ in $(seq 1 20); do
+            attempts="${3:-20}"
+            for _ in $(seq 1 "$attempts"); do
               code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$url" || true)"
               case " $accept " in
                 *" $code "*) return 0 ;;
@@ -178,10 +179,11 @@ jobs:
           }
 
           if [ "$DEPLOY_BACK" = "true" ]; then
+            # Startup creates the model tables, then applies the SQL files.
+            # Do not run python -m app.migrate on its own: that command only
+            # alters existing tables, and on an empty database the first file fails.
             ship pos-back:latest "$INFRA/pos/back/docker-compose.yml"
-            "${SSH[@]}" "$target" 'for i in $(seq 1 40); do docker exec pos-back true >/dev/null 2>&1 && exit 0; sleep 3; done; echo "pos-back did not start" >&2; exit 1'
-            "${SSH[@]}" "$target" 'docker exec pos-back /bin/sh /entrypoints/back.sh python -m app.migrate'
-            wait_http "http://${PERSONAL_HOST}/api/health" "200"
+            wait_http "http://${PERSONAL_HOST}/api/health" "200" 80
           fi
 
           if [ "$DEPLOY_WS" = "true" ]; then
