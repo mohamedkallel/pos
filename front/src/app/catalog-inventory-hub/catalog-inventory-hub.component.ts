@@ -1,7 +1,7 @@
 import { Component, OnInit, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { TranslateModule } from '@ngx-translate/core';
+import { TranslatePipe, TranslateDirective } from '@ngx-translate/core';
 import { SidebarComponent } from '../shared/sidebar.component';
 import { ApiService, TenantUiModuleKey } from '../services/api.service';
 import { PermissionService } from '../services/permission.service';
@@ -9,7 +9,7 @@ import { PermissionService } from '../services/permission.service';
 @Component({
   selector: 'app-catalog-inventory-hub',
   standalone: true,
-  imports: [CommonModule, SidebarComponent, RouterLink, TranslateModule],
+  imports: [CommonModule, SidebarComponent, RouterLink, TranslatePipe, TranslateDirective],
   template: `
     <app-sidebar>
       <div class="page-header">
@@ -75,6 +75,19 @@ import { PermissionService } from '../services/permission.service';
             </div>
             <span class="action-label">{{ 'CATALOG_INVENTORY_HUB.WAREHOUSES_TITLE' | translate }}</span>
             <span class="action-desc">{{ 'CATALOG_INVENTORY_HUB.WAREHOUSES_DESC' | translate }}</span>
+          </a>
+
+          <a routerLink="/inventory/transfers" class="action-card" data-testid="hub-tile-transfers">
+            <div class="action-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="17 1 21 5 17 9"/>
+                <path d="M3 11V9a4 4 0 014-4h14"/>
+                <polyline points="7 23 3 19 7 15"/>
+                <path d="M21 13v2a4 4 0 01-4 4H3"/>
+              </svg>
+            </div>
+            <span class="action-label">{{ 'CATALOG_INVENTORY_HUB.TRANSFERS_TITLE' | translate }}</span>
+            <span class="action-desc">{{ 'CATALOG_INVENTORY_HUB.TRANSFERS_DESC' | translate }}</span>
           </a>
 
           <a routerLink="/inventory/purchase-orders" class="action-card" data-testid="hub-tile-purchase-orders">

@@ -9,7 +9,7 @@ import { environment } from '../../environments/environment';
 import { ChangelogModalComponent } from './changelog-modal.component';
 import { LanguagePickerComponent } from './language-picker.component';
 import { StaffToastComponent } from './staff-toast.component';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { TranslatePipe, TranslateDirective, TranslateService } from '@ngx-translate/core';
 import { TablesAreaPreferenceService } from '../services/tables-area-preference.service';
 import { StaffLayoutService } from '../services/staff-layout.service';
 import { ConnectivityService } from '../services/connectivity.service';
@@ -32,7 +32,7 @@ type NavGroupKey = 'operations' | 'planning' | 'catalog' | 'admin';
     LanguagePickerComponent,
     ChangelogModalComponent,
     StaffToastComponent,
-    TranslateModule,
+    TranslatePipe, TranslateDirective,
   ],
   template: `
     <div class="layout" [class.sidebar-open]="sidebarOpen()" [class.layout--nav-collapsed]="staffLayout.sidebarCollapsed()">
@@ -326,6 +326,9 @@ type NavGroupKey = 'operations' | 'planning' | 'catalog' | 'admin';
                             <span>{{ 'NAV.WAREHOUSES' | translate }}</span>
                       @if (api.isPlanLocked('inventory')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
                           </a>
+                          <a routerLink="/inventory/transfers" routerLinkActive="active" class="nav-sublink nav-sublink--nested" (click)="closeSidebar()">
+                            <span>{{ 'NAV.TRANSFERS' | translate }}</span>
+                          </a>
                           <a routerLink="/inventory/purchase-orders" routerLinkActive="active" class="nav-sublink nav-sublink--nested" (click)="closeSidebar()">
                             <span>{{ 'NAV.PURCHASE_ORDERS' | translate }}</span>
                       @if (api.isPlanLocked('inventory')) { <span class="nav-pro-badge">{{ 'NAV.PRO' | translate }}</span> }
@@ -419,6 +422,8 @@ type NavGroupKey = 'operations' | 'planning' | 'catalog' | 'admin';
               {{ 'OFFLINE.BANNER_OFFLINE' | translate }}
             } @else if (connectivity.status() === 'degraded') {
               {{ 'OFFLINE.BANNER_DEGRADED' | translate }}
+            } @else if (offlineQueue.conflictCount() > 0) {
+              {{ 'OFFLINE.BANNER_CONFLICT' | translate: { count: offlineQueue.conflictCount() } }}
             } @else if (offlineQueue.pendingCount() > 0) {
               {{ 'OFFLINE.BANNER_PENDING' | translate: { count: offlineQueue.pendingCount() } }}
             }

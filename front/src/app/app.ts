@@ -6,7 +6,15 @@ import { LanguageService } from './services/language.service';
 import { SeoService } from './services/seo.service';
 import { OfflineServiceWorkerService } from './services/offline-service-worker.service';
 import { DishReadyAlertService } from './services/dish-ready-alert.service';
+import { ApiService } from './services/api.service';
+import {
+  customDomainGuestRedirect,
+  isPlatformHost,
+  stripHostPort,
+} from './shared/custom-domain-host';
+import { CustomDomainContext } from './services/custom-domain-context.service';
 import { environment } from '../environments/environment';
+import { captureSignupAttributionFirstTouch } from './shared/signup-attribution';
 
 @Component({
   selector: 'app-root',
@@ -27,16 +35,22 @@ export class App implements OnInit, OnDestroy {
   private seo = inject(SeoService);
   private offlineSw = inject(OfflineServiceWorkerService);
   private dishReadyAlerts = inject(DishReadyAlertService);
+  private api = inject(ApiService);
+  private customDomain = inject(CustomDomainContext);
 
   ngOnInit() {
     this.seo.start();
     if (!isPlatformBrowser(this.platformId)) {
       return;
     }
+    // First-touch UTM/referrer for owner signup attribution (/platform).
+    captureSignupAttributionFirstTouch();
     // Staff offline shell (#461): network-first SW; IndexedDB menu cache lives in OfflineOrderQueueService.
     this.offlineSw.register();
     // Floor dish-ready sound/vibrate on any staff route (#496).
     this.dishReadyAlerts.start();
+    // BYOD (#570/#595): verified custom Host → public menu or storefront.
+    this.maybeRedirectCustomDomainRoot();
 
     // Set initial favicon based on current route
     this.updateFavicon(this.router.url);
@@ -49,6 +63,29 @@ export class App implements OnInit, OnDestroy {
           this.updateFavicon(event.urlAfterRedirects);
         }
       });
+  }
+
+  /** When guests open a verified custom domain, land on menu or storefront (#595). */
+  private maybeRedirectCustomDomainRoot(): void {
+    const host = stripHostPort(window.location.host || '');
+    if (isPlatformHost(host)) {
+      this.customDomain.clear();
+      return;
+    }
+    const path = window.location.pathname || '/';
+    this.api.resolvePublicHost(host).subscribe({
+      next: (res) => {
+        this.customDomain.applyResolution(res, host);
+        const target = customDomainGuestRedirect(path, res);
+        if (!target || !target.startsWith('/') || target === path) {
+          return;
+        }
+        void this.router.navigateByUrl(target, { replaceUrl: true });
+      },
+      error: () => {
+        this.customDomain.clear();
+      },
+    });
   }
 
   ngOnDestroy() {

@@ -1,6 +1,6 @@
 import { Component, OnDestroy, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { TranslatePipe, TranslateDirective, TranslateService } from '@ngx-translate/core';
 import { ApiService, PublicDeliveryTrackStatus } from '../services/api.service';
 import { minorFractionDigits, minorToMajor } from '../shared/money';
 
@@ -16,7 +16,7 @@ const STATUS_STEPS = [
 @Component({
   selector: 'app-delivery-track',
   standalone: true,
-  imports: [RouterLink, TranslateModule],
+  imports: [RouterLink, TranslatePipe, TranslateDirective],
   templateUrl: './delivery-track.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./delivery-track.component.scss'],

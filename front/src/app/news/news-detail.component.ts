@@ -2,7 +2,7 @@ import { Component, ChangeDetectionStrategy, inject, OnInit, signal } from '@ang
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
-import { TranslateModule } from '@ngx-translate/core';
+import { TranslatePipe, TranslateDirective } from '@ngx-translate/core';
 import { catchError, of, switchMap } from 'rxjs';
 import { LanguagePickerComponent } from '../shared/language-picker.component';
 import { LandingSiteFooterComponent } from '../shared/landing-site-footer.component';
@@ -22,7 +22,7 @@ type DetailState =
   standalone: true,
   imports: [
     RouterLink,
-    TranslateModule,
+    TranslatePipe, TranslateDirective,
     LanguagePickerComponent,
     LandingSiteFooterComponent,
     SatisfechoBrandMarkComponent,
@@ -214,6 +214,8 @@ type DetailState =
         font-size: 1.0625rem;
         line-height: 1.65;
         color: rgba(250, 250, 250, 0.9);
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
       }
 
       .news-detail-body :is(h1, h2, h3) {
@@ -228,23 +230,56 @@ type DetailState =
 
       .news-detail-body h2 {
         font-size: 1.35rem;
+        margin-top: 2.75rem;
       }
 
       .news-detail-body h3 {
         font-size: 1.125rem;
+        margin-top: 2.25rem;
       }
 
       .news-detail-body p {
         margin: 0 0 1rem;
       }
 
-      .news-detail-body ul {
-        margin: 0 0 1rem;
-        padding-left: 1.25rem;
+      .news-detail-body ul,
+      .news-detail-body ol {
+        margin: 0 0 1.25rem;
+        padding-left: 1.35rem;
+      }
+
+      .news-detail-body ol {
+        list-style: decimal;
       }
 
       .news-detail-body li {
-        margin-bottom: 0.35rem;
+        margin-bottom: 0.55rem;
+      }
+
+      .news-detail-body table {
+        width: 100%;
+        min-width: 36rem;
+        border-collapse: collapse;
+        margin: 0 0 1.5rem;
+        font-size: 0.95rem;
+      }
+
+      .news-detail-body th,
+      .news-detail-body td {
+        border: 1px solid var(--np-border);
+        padding: 0.65rem 0.75rem;
+        text-align: left;
+        vertical-align: top;
+      }
+
+      .news-detail-body th {
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--np-text);
+        font-weight: 600;
+      }
+
+      .news-detail-body td {
+        color: rgba(250, 250, 250, 0.88);
       }
 
       .news-detail-body a {

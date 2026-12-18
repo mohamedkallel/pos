@@ -11,13 +11,21 @@ _PROJECT_ROOT = _SETTINGS_FILE.parents[2]
 _ENV_ROOT_CANDIDATES = (_SETTINGS_FILE.parents[2], _SETTINGS_FILE.parents[1])
 
 # Only use absolute paths so loading works regardless of CWD (e.g. uvicorn reload subprocess).
-# Include only paths that exist to avoid FileNotFoundError when a path is missing.
+# Include only paths that are readable files (Docker Desktop file mounts can race exists() vs open).
 _ENV_FILE_PATHS: list[Path] = []
 for _root in _ENV_ROOT_CANDIDATES:
     for _name in ("config.env", ".env"):
         _p = _root / _name
-        if _p.exists() and _p not in _ENV_FILE_PATHS:
-            _ENV_FILE_PATHS.append(_p)
+        if _p in _ENV_FILE_PATHS:
+            continue
+        try:
+            if not _p.is_file():
+                continue
+            with _p.open("r", encoding="utf-8"):
+                pass
+        except OSError:
+            continue
+        _ENV_FILE_PATHS.append(_p)
 
 # Documented placeholders in config.env.example / Settings defaults (JWT + Fernet seed).
 _PLACEHOLDER_SECRET_PREFIX = "CHANGE_THIS"
@@ -75,6 +83,11 @@ class Settings(BaseSettings):
         default="", validation_alias="STRIPE_PUBLISHABLE_KEY"
     )
     stripe_currency: str = Field(default="eur", validation_alias="STRIPE_CURRENCY")
+    stripe_webhook_secret: str = Field(
+        default="",
+        validation_alias="STRIPE_WEBHOOK_SECRET",
+        description="Platform fallback signing secret for guest Stripe payment webhooks (not SaaS billing)",
+    )
 
     # Platform SaaS paywall (restaurant signup monetization — not guest order Stripe keys)
     saas_paywall_enabled: bool = Field(
@@ -108,6 +121,11 @@ class Settings(BaseSettings):
     # Revolut Merchant API (optional global fallback; tenants can set per-tenant key)
     revolut_merchant_secret: str = Field(
         default="", validation_alias="REVOLUT_MERCHANT_SECRET"
+    )
+    revolut_webhook_secret: str = Field(
+        default="",
+        validation_alias="REVOLUT_WEBHOOK_SECRET",
+        description="Platform fallback signing secret for guest Revolut payment webhooks",
     )
 
     # CORS configuration (comma-separated exact origins; no * in production — see validator)
@@ -155,6 +173,16 @@ class Settings(BaseSettings):
         default="",
         validation_alias="TWILIO_WHATSAPP_FROM",
         description="E.g. +14155238886 (Twilio sandbox) or your WhatsApp Business number",
+    )
+    twilio_whatsapp_content_sid: str = Field(
+        default="",
+        validation_alias="TWILIO_WHATSAPP_CONTENT_SID",
+        description="Optional Twilio ContentSid (HX…) for Meta-approved reservation reminder templates",
+    )
+    twilio_sms_from: str = Field(
+        default="",
+        validation_alias="TWILIO_SMS_FROM",
+        description="E.164 SMS sender for marketing win-back (#592), e.g. +14155552671; distinct from TWILIO_WHATSAPP_FROM",
     )
     default_phone_country: str = Field(
         default="ES",

@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "open_count": 0,
+  "actionable_count": 0,
+  "promote_pending_count": 0,
+  "open_work_issues": 0,
+  "skip_open": 0,
+  "due": 0,
+  "alert_number": "",
+  "alert_rule": "",
+  "alert_severity": "",
+  "alert_path": ""
+}

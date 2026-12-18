@@ -5,14 +5,14 @@ import { ApiService, CatalogItem, TenantProduct } from '../services/api.service'
 import { SidebarComponent } from '../shared/sidebar.component';
 import { FocusFirstInputDirective } from '../shared/focus-first-input.directive';
 import { environment } from '../../environments/environment';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { TranslatePipe, TranslateDirective, TranslateService } from '@ngx-translate/core';
 import { currencySymbolFromIsoCode } from '../shared/currency-symbol';
 import { majorToMinor, minorFractionDigits, minorToMajor } from '../shared/money';
 
 @Component({
   selector: 'app-catalog',
   standalone: true,
-  imports: [CommonModule, FormsModule, SidebarComponent, FocusFirstInputDirective, TranslateModule],
+  imports: [CommonModule, FormsModule, SidebarComponent, FocusFirstInputDirective, TranslatePipe, TranslateDirective],
   template: `
     <app-sidebar>
       <div class="page-header">

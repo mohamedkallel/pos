@@ -9,7 +9,7 @@ import {
   ReservationCreate,
   TenantSummary,
 } from '../services/api.service';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { TranslatePipe, TranslateDirective, TranslateService } from '@ngx-translate/core';
 import { PublicGuestHeaderComponent } from '../shared/public-guest-header.component';
 import { LegalLinksComponent } from '../shared/legal-links.component';
 import { ReservationWeekSlotGridComponent } from '../shared/reservation-week-slot-grid.component';
@@ -22,7 +22,7 @@ import { ApiErrorMessageService } from '../services/api-error-message.service';
 @Component({
   selector: 'app-book',
   standalone: true,
-  imports: [FormsModule, TranslateModule, PublicGuestHeaderComponent, ReservationWeekSlotGridComponent, LegalLinksComponent, RouterLink],
+  imports: [FormsModule, TranslatePipe, TranslateDirective, PublicGuestHeaderComponent, ReservationWeekSlotGridComponent, LegalLinksComponent, RouterLink],
   templateUrl: './book.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './book.component.scss',
@@ -74,6 +74,7 @@ export class BookComponent implements OnInit {
   formBirthdayMonth: number | null = null;
   formBirthdayDay: number | null = null;
   formBirthdayMarketingConsent = false;
+  formSmsMarketingConsent = false;
   readonly birthdayMonths = [
     { value: 1, labelKey: 'BOOK.MONTH_01' },
     { value: 2, labelKey: 'BOOK.MONTH_02' },
@@ -272,7 +273,7 @@ export class BookComponent implements OnInit {
     try {
       const oh = JSON.parse(json);
       const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-      const locale = this.translate.currentLang || this.translate.defaultLang || 'en';
+      const locale = (this.translate.currentLang() || this.translate.fallbackLang() || 'en');
       const formatter = new Intl.DateTimeFormat(locale, { weekday: 'short' });
       const short = days.map((_, i) => formatter.format(new Date(2024, 0, 1 + i)));
       const closedLabel = this.translate.instant('SETTINGS.CLOSED');
@@ -394,7 +395,11 @@ export class BookComponent implements OnInit {
         body.guest_birthday_marketing_consent = this.formBirthdayMarketingConsent;
       }
     }
-    this.api.createReservationPublic(body).subscribe({
+    if (this.tenant()?.sms_marketing_enabled) {
+      body.sms_marketing_consent = this.formSmsMarketingConsent;
+    }
+    const idempotencyKey = this.api.newReservationIdempotencyKey();
+    this.api.createReservationPublic(body, idempotencyKey).subscribe({
       next: (res) => {
         this.successReservation.set(res);
         this.submitting.set(false);

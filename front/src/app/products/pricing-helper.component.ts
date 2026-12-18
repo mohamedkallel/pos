@@ -1,7 +1,7 @@
 import { Component, OnDestroy, OnInit, inject, input, output, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { TranslatePipe, TranslateDirective, TranslateService } from '@ngx-translate/core';
 import { intlLocaleFromTranslate } from '../shared/intl-locale';
 import { majorToMinor, minorFractionDigits, minorToMajor } from '../shared/money';
 import type { UnitOfMeasure } from '../inventory/inventory.types';
@@ -15,7 +15,7 @@ import {
 @Component({
   selector: 'app-pricing-helper',
   standalone: true,
-  imports: [CommonModule, FormsModule, TranslateModule],
+  imports: [CommonModule, FormsModule, TranslatePipe, TranslateDirective],
   template: `
     <div
       class="pricing-helper-overlay"

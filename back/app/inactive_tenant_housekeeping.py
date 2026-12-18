@@ -145,6 +145,10 @@ async def run_inactive_tenant_housekeeping(
                 continue
             tenant.soft_deleted_at = clock
             tenant.hard_delete_after = clock + timedelta(days=hard_delete_days_after_soft)
+            # Release BYOD claim so unique index cannot squat for soft-delete window (#574)
+            from .tenant_custom_domain import clear_custom_domain
+
+            clear_custom_domain(tenant)
             session.add(tenant)
             session.commit()
             soft_deleted.append(tenant.id)
@@ -184,6 +188,12 @@ async def run_inactive_tenant_housekeeping(
                 len(email_jobs),
             )
 
+    pruned_visits = 0
+    if not dry_run:
+        from .signup_attribution import prune_register_page_visits
+
+        pruned_visits = prune_register_page_visits(session, now=clock)
+
     return {
         "dry_run": dry_run,
         "now": clock.isoformat(),
@@ -193,6 +203,7 @@ async def run_inactive_tenant_housekeeping(
         "warned": warned,
         "soft_deleted": soft_deleted,
         "hard_deleted": hard_deleted,
+        "pruned_register_visits": pruned_visits,
         "warned_count": len(warned),
         "soft_deleted_count": len(soft_deleted),
         "hard_deleted_count": len(hard_deleted),

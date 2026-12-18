@@ -6,6 +6,7 @@ import {
   KitchenStation,
   Product,
   ProductBulkImportConfirmResult,
+  ProductBulkPriceAdjustResult,
   ProductChoiceOption,
   ProductQuestionStaff,
   Tax,
@@ -13,7 +14,7 @@ import {
 import { PermissionService } from '../services/permission.service';
 import { SidebarComponent } from '../shared/sidebar.component';
 import { CommonModule } from '@angular/common';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { TranslatePipe, TranslateDirective, TranslateService } from '@ngx-translate/core';
 import { intlLocaleFromTranslate } from '../shared/intl-locale';
 import { currencySymbolFromIsoCode } from '../shared/currency-symbol';
 import { majorToMinor, minorFractionDigits, minorInputStep, minorToMajor } from '../shared/money';
@@ -22,6 +23,7 @@ import { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } from '../shared/image-upl
 import { CategoriesComponent } from './categories.component';
 import { PricingHelperComponent } from './pricing-helper.component';
 import { ProductBulkImportComponent } from './product-bulk-import.component';
+import { ProductBulkPriceComponent } from './product-bulk-price.component';
 
 @Component({
   selector: 'app-products',
@@ -30,10 +32,11 @@ import { ProductBulkImportComponent } from './product-bulk-import.component';
     FormsModule,
     SidebarComponent,
     CommonModule,
-    TranslateModule,
+    TranslatePipe, TranslateDirective,
     CategoriesComponent,
     PricingHelperComponent,
     ProductBulkImportComponent,
+    ProductBulkPriceComponent,
   ],
   template: `
     <app-sidebar>
@@ -45,6 +48,9 @@ import { ProductBulkImportComponent } from './product-bulk-import.component';
                {{ 'PRODUCTS.BULK_IMPORT' | translate }}
              </button>
              @if (products().length > 0) {
+               <button type="button" class="btn btn-secondary" (click)="openBulkPrice()">
+                 {{ 'PRODUCTS.BULK_PRICE' | translate }}
+               </button>
                <button type="button" class="btn btn-secondary btn-delete-all" (click)="confirmDeleteAll()" [disabled]="deletingAll()">
                  {{ 'PRODUCTS.DELETE_ALL' | translate }}
                </button>
@@ -560,7 +566,7 @@ import { ProductBulkImportComponent } from './product-bulk-import.component';
                             </div>
                           } @else {
                             <div class="no-image" title="No image">
-                              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                                 <rect x="3" y="3" width="18" height="18" rx="2"/>
                                 <circle cx="8.5" cy="8.5" r="1.5"/>
                                 <path d="M21 15l-5-5L5 21"/>
@@ -576,13 +582,14 @@ import { ProductBulkImportComponent } from './product-bulk-import.component';
                         </td>
                         <td>
                           @if (editingCategoryProductId() === product.id && canEditProducts()) {
-                            <select 
-                              class="inline-select" 
-                              [(ngModel)]="editingCategory" 
-                              (change)="onCategoryChangeInline()"
-                              (blur)="saveCategoryInline(product)"
+                            <select
+                              class="inline-select"
+                              [(ngModel)]="editingCategory"
+                              (change)="onInlineCategorySelect(product, $event)"
+                              (focusout)="onInlineCategoryFocusOut(product, $event)"
                               (keydown.escape)="cancelCategoryEdit()"
-                              [attr.data-product-id]="product.id">
+                              [attr.data-product-id]="product.id"
+                              [attr.data-inline-cat-edit]="product.id">
                               <option value="">None</option>
                               @for (category of getCategoryKeys(); track category) {
                                 <option [value]="category">{{ getCategoryLabel(category) }}</option>
@@ -596,12 +603,14 @@ import { ProductBulkImportComponent } from './product-bulk-import.component';
                         </td>
                         <td>
                           @if (editingCategoryProductId() === product.id && canEditProducts()) {
-                            <select 
-                              class="inline-select" 
-                              [(ngModel)]="editingSubcategory" 
+                            <select
+                              class="inline-select"
+                              [(ngModel)]="editingSubcategory"
                               [disabled]="!editingCategory || getSubcategoriesForCategory(editingCategory || '').length === 0"
-                              (blur)="saveCategoryInline(product)"
-                              (keydown.escape)="cancelCategoryEdit()">
+                              (change)="onInlineSubcategorySelect(product, $event)"
+                              (focusout)="onInlineCategoryFocusOut(product, $event)"
+                              (keydown.escape)="cancelCategoryEdit()"
+                              [attr.data-inline-cat-edit]="product.id">
                               <option value="">None</option>
                               @for (subcat of getSubcategoriesForCategory(editingCategory); track subcat) {
                                 <option [value]="subcat">{{ getSubcategoryLabel(subcat) }}</option>
@@ -702,6 +711,14 @@ import { ProductBulkImportComponent } from './product-bulk-import.component';
                (imported)="onBulkImportDone($event)"
              />
            }
+           @if (bulkPriceOpen()) {
+             <app-product-bulk-price
+               [filteredProductIds]="filteredProductIds()"
+               [currencyCode]="currencyCode() || 'EUR'"
+               (closed)="closeBulkPrice()"
+               (applied)="onBulkPriceDone($event)"
+             />
+           }
         </div>
     </app-sidebar>
   `,
@@ -730,8 +747,14 @@ export class ProductsComponent implements OnInit {
   pricingHelperOpen = signal(false);
   pricingHelperProductId = signal<number | null>(null);
   bulkImportOpen = signal(false);
+  bulkPriceOpen = signal(false);
   error = signal('');
   successMessage = signal('');
+  filteredProductIds = computed(() =>
+    this.filteredProducts()
+      .map((p) => p.id)
+      .filter((id): id is number => id != null)
+  );
   /** Set when submit was attempted with invalid required fields; cleared on edit or cancel */
   productFormErrors = signal<{ name?: boolean; price?: boolean } | null>(null);
   formData: {
@@ -900,6 +923,43 @@ export class ProductsComponent implements OnInit {
     }
   }
 
+  /**
+   * Read the select value from the DOM. `(change)` can run before `[(ngModel)]`
+   * writes `editingCategory` / `editingSubcategory`, which made saves use the old
+   * empty subcategory (Tecate → Alcoholic looked selected, then vanished on refresh).
+   */
+  onInlineCategorySelect(product: Product, event: Event): void {
+    const el = event.target as HTMLSelectElement;
+    this.editingCategory = el.value || '';
+    this.onCategoryChangeInline();
+  }
+
+  onInlineSubcategorySelect(product: Product, event: Event): void {
+    const el = event.target as HTMLSelectElement;
+    this.editingSubcategory = el.value || '';
+    this.saveCategoryInline(product);
+  }
+
+  /**
+   * Native <select> fires blur/focusout before change when picking an option.
+   * Saving on blur destroyed the selects and dropped the selection. Wait until
+   * focus has left both inline selects for this product, then save.
+   */
+  onInlineCategoryFocusOut(product: Product, event: FocusEvent): void {
+    const next = event.relatedTarget as HTMLElement | null;
+    if (next?.getAttribute?.('data-inline-cat-edit') === String(product.id)) {
+      return;
+    }
+    window.setTimeout(() => {
+      if (this.editingCategoryProductId() !== product.id) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active?.getAttribute?.('data-inline-cat-edit') === String(product.id)) {
+        return;
+      }
+      this.saveCategoryInline(product);
+    }, 200);
+  }
+
   startCategoryEdit(product: Product, event?: Event) {
     if (event) {
       event.stopPropagation();
@@ -917,11 +977,6 @@ export class ProductsComponent implements OnInit {
     this.editingCategoryProductId.set(product.id);
     this.editingCategory = product.category || '';
     this.editingSubcategory = product.subcategory || '';
-    // Focus the category select after a brief delay
-    setTimeout(() => {
-      const select = document.querySelector(`[data-product-id="${product.id}"]`) as HTMLSelectElement;
-      if (select) select.focus();
-    }, 10);
   }
 
   cancelCategoryEdit() {
@@ -1201,6 +1256,25 @@ export class ProductsComponent implements OnInit {
 
   closeBulkImport() {
     this.bulkImportOpen.set(false);
+  }
+
+  openBulkPrice() {
+    this.bulkPriceOpen.set(true);
+  }
+
+  closeBulkPrice() {
+    this.bulkPriceOpen.set(false);
+  }
+
+  onBulkPriceDone(result: ProductBulkPriceAdjustResult) {
+    this.bulkPriceOpen.set(false);
+    this.successMessage.set(
+      this.translate.instant('PRODUCTS.BULK_PRICE_SUCCESS', {
+        updated: result.updated,
+        skipped: result.skipped,
+      })
+    );
+    this.loadProducts();
   }
 
   onBulkImportDone(result: ProductBulkImportConfirmResult) {
@@ -1631,7 +1705,8 @@ export class ProductsComponent implements OnInit {
         placeholder = document.createElement('div');
         placeholder.className = 'no-image';
         placeholder.title = 'No image';
-        placeholder.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
+        placeholder.innerHTML =
+          '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
         wrapper.insertBefore(placeholder, img);
       } else {
         placeholder.style.display = 'flex';

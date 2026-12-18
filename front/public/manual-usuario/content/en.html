@@ -212,6 +212,16 @@
           In <strong>Profile</strong> you edit the restaurant name, description, phone, email,
           currency, country, time zone, logo, header image, and public background color. These details
           appear on public pages, reservations, the QR menu, and some messages.
+          You can also set an optional <strong>custom domain</strong> (hostname only, for example
+          <code>menu.yourrestaurant.com</code>). After saving, the domain is <strong>pending</strong> until you
+          prove ownership with the DNS TXT record or HTTP file shown in Settings, then click
+          <strong>Verify ownership</strong>. Only a verified domain routes guests to your public menu.
+          Point DNS at Satisfecho and arrange TLS with your operator; leave the field empty
+          to keep using only Satisfecho paths and your public URL slug. This is not the same as the Website link.
+          After the domain is verified you can choose a <strong>public layout</strong>: keep
+          <strong>menu first</strong> (default, guests land on the public menu) or
+          <strong>simple storefront</strong> (home page with optional About, Book, and Waitlist
+          links). Satisfecho marketing pages on this platform host do not change.
         </p>
         <figure>
           <img src="/manual-usuario/img/settings-profile.png" alt="Profile, branding, logo, and header settings" loading="lazy" />
@@ -288,6 +298,12 @@
           If your deployment has SMTP enabled, use it for password recovery, reminders,
           confirmations, and reservation-related messages. Test email before you enable
           automatic reminders.
+        </p>
+        <p>
+          Under the same Email settings you can optionally set a restaurant Twilio account
+          and an approved WhatsApp template for reservation reminders. Leave those fields
+          empty to use the platform WhatsApp sender. This is not the public book-page
+          WhatsApp button (that uses the restaurant number under Contact).
         </p>
 
         <h3>Taxes and VAT</h3>
@@ -471,6 +487,15 @@
           Customers can use the menu without installing anything. They enter via table QR, link, table
           search on the public page, or the takeaway order path when the restaurant has it active.
         </p>
+        <p>
+          Diners can also create a Satisfecho customer account at <code>/customer/register</code>
+          (separate from staff login and from fiscal customers in the POS). After they verify email,
+          they may optionally enable two-factor authentication with an authenticator app on
+          <code>/customer</code>. Sign-in then asks for a 6-digit code or a one-time recovery code.
+          On the same page they can request or download a tax invoice for linked paid orders when the
+          restaurant has fiscal invoicing enabled (<code>fiscal_mode</code> test or live). If fiscal
+          invoicing is off, the portal shows that tax invoices are unavailable for that restaurant.
+        </p>
 
         <div class="grid">
           <div class="col-6">
@@ -564,25 +589,31 @@
         <p>
           Open <strong>Waiter floor</strong> (<code>/waiter</code>) to run the dining room: a read-only
           floor plan on the left and a side rail on the right. Tap a table to select it and see covers,
-          open duration, status, and a short order summary without leaving the floor. Layout edit and QR
-          print stay in Tables setup for owners and admins.
+          open duration, status, and a short order summary without leaving the floor. Owners and admins
+          drag tables, décor, and print QR or PIN on <strong>Tables</strong> and the floor canvas
+          (<code>/tables</code>, <code>/tables/canvas</code>). The <strong>⋯</strong> item
+          <strong>Tables setup</strong> only opens that canvas; it does not add an editor on Waiter floor.
         </p>
         <figure>
           <img src="/manual-usuario/img/waiter-floor.png" alt="Waiter floor with plan canvas and side rail" loading="lazy" />
           <figcaption>Waiter floor. Use the plan for status at a glance; use the rail for reservations, waitlist, and cues.</figcaption>
         </figure>
         <ul>
-          <li><strong>New order / recent history:</strong> when the table has no open check, start an order for that table; recent past orders appear below when enabled in settings.</li>
+          <li><strong>New order / recent history:</strong> when the table has no open check, start an order for that table; recent past orders appear below when enabled in settings. Tap a past order to open it here: summary, <strong>Print invoice</strong>, and <strong>Email invoice</strong>. Close returns to the floor. <strong>Open in full orders</strong> is only for a deeper edit.</li>
           <li><strong>Free now:</strong> when the selected table shows paid and the session is still open, tap <strong>Free now</strong> under New order to close the session and return the table to available (toast + floor refresh; no confirm when already paid).</li>
           <li><strong>Assign waiter:</strong> with table edit permission, choose or clear a waiter on the selected table; it saves immediately and the plan initials update (no Save button).</li>
           <li><strong>Edit in rail:</strong> mark ready lines delivered on dine-in, or <strong>Picked up</strong> for takeaway / counter handoff. Full pay and split stay on Orders.</li>
           <li><strong>Email invoice:</strong> from table detail, search billing customers by name, email, or tax id, or open a fullscreen guest form so the customer can enter name and email (and optional company details) before you send.</li>
           <li><strong>Upcoming reservations:</strong> today’s near-term bookings with Seat when assigned; capacity cue (OK / Tight / Overbooked).</li>
           <li><strong>Waiting list:</strong> add guests and Notify / Seat / Remove from the same rail. <strong>Seat</strong> opens a small dialog that requires choosing a table, then seats the guest and selects that table on the floor (full waitlist tools also live under Reservations).</li>
-          <li><strong>Kitchen / orders strip:</strong> compact ready, held, open-check, and payment cues with table and waiting age.</li>
+          <li><strong>Kitchen / orders strip:</strong> compact ready, held, open-check, and payment cues with table and waiting age. This is not a kitchen or bar display; open <strong>Kitchen Display</strong> or <strong>Bar Display</strong> from the strip (when expanded) or from the <strong>⋯</strong> menu to mark items ready and run prep.</li>
           <li><strong>Service run:</strong> optional house checklist on table detail (welcome → close) with Done / Skip and a guest name / allergy / VIP strip when known. Owners configure flows under Settings → Service run.</li>
           <li><strong>Floor themes:</strong> open the <strong>⋯</strong> menu to pick Night, Day, Grid, or Soft room. Status colours stay the same; your theme choice is remembered in this browser. Zoom controls, the status legend, and Tables setup also live under <strong>⋯</strong> so the map stays clear during service.</li>
         </ul>
+        <figure>
+          <img src="/manual-usuario/img/waiter-floor-recent-order.png" alt="Recent order dialog with print and email invoice" loading="lazy" />
+          <figcaption>A past order stays on Waiter floor. Print invoice and Email invoice use the same invoice as Orders.</figcaption>
+        </figure>
         <div class="callout">
           <p>
             Pan and zoom (and last floor) are remembered in this browser per restaurant and user.
@@ -641,6 +672,7 @@
         <p>
           Kitchen shows the lines that need preparation. The team can advance statuses without
           entering payments or settings. If you use stations, each product goes to the assigned area.
+          Waiter floor only shows compact cues; it does not replace this screen.
         </p>
         <figure>
           <img src="/manual-usuario/img/kitchen.png" alt="Kitchen screen with orders to prepare" loading="lazy" />
@@ -666,8 +698,10 @@
           In <strong>Reservations</strong> staff can create, search, and manage bookings. The view
           lets you filter by date, phone, or status, see possible overbooking, send reminders,
           assign a table, mark arrival, mark no-show, cancel, or complete. The same area holds the
-          full <strong>waiting list</strong> queue; Waiter floor exposes a compact add / notify / seat
-          path for floor service.
+          full <strong>waiting list</strong> queue and a multi-day <strong>Host calendar</strong>
+          (bookings plus waitlist across days; open from Waiter floor or
+          <code>/reservations?view=calendar</code>). Waiter floor keeps a compact same-day add /
+          notify / seat path for floor service.
         </p>
         <figure>
           <img src="/manual-usuario/img/reservations.png" alt="Internal reservations screen" loading="lazy" />

@@ -1,6 +1,6 @@
 import { Injectable, inject, signal, PLATFORM_ID } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import {
   Observable,
   BehaviorSubject,
@@ -399,7 +399,14 @@ export interface CustomerInfo {
   tax_id?: string | null;
   address?: string | null;
   email_verified: boolean;
+  mfa_enabled?: boolean;
   created_at?: string | null;
+}
+
+export interface CustomerMfaStatus {
+  mfa_enabled: boolean;
+  email_verified: boolean;
+  recovery_codes_remaining: number;
 }
 
 export interface CustomerOrderSummary {
@@ -410,6 +417,14 @@ export interface CustomerOrderSummary {
   customer_name?: string | null;
   created_at?: string | null;
   paid_at?: string | null;
+  /** Tenant fiscal_mode for this order's restaurant (#584). */
+  fiscal_mode?: string;
+  /** True when restaurant fiscal_mode is test or live. */
+  fiscal_invoicing_available?: boolean;
+  /** True when an active fiscal alta exists. */
+  has_fiscal_invoice?: boolean;
+  /** True when fiscal is on and order is paid/completed. */
+  invoice_eligible?: boolean;
 }
 
 export interface PlatformInfo {
@@ -438,6 +453,21 @@ export interface PlatformSupportContact {
   whatsapp: string;
   sort_order?: number;
   enabled?: boolean;
+}
+
+export interface PlatformActivationSettings {
+  enabled: boolean;
+  notify_emails?: string | null;
+  event_first_menu_item: boolean;
+  event_first_table: boolean;
+  event_first_qr_menu: boolean;
+  event_first_order: boolean;
+  event_first_staff: boolean;
+  daily_summary_enabled: boolean;
+  daily_summary_send_time: string;
+  daily_summary_last_sent_on?: string | null;
+  primary_recipient?: string | null;
+  updated_at?: string | null;
 }
 
 export interface PlatformFeatureDigestAudience {
@@ -477,6 +507,23 @@ export interface PlatformTenantSummary {
   user_count: number;
   order_count: number;
   reservation_count: number;
+  signup_referrer_host?: string | null;
+  signup_utm_source?: string | null;
+  signup_utm_medium?: string | null;
+  signup_utm_campaign?: string | null;
+  signup_landing_path?: string | null;
+  signup_source_category?: string | null;
+}
+
+export interface PlatformSignupAttributionResponse {
+  days: number;
+  signup_total: number;
+  visit_total: number;
+  conversion_percent?: number | null;
+  by_category: { category: string; signups: number }[];
+  visit_by_category: { category: string; visits: number }[];
+  sources: { name: string; signups: number; percent: number }[];
+  top_referrers: { host: string; signups: number }[];
 }
 
 export interface PlatformActiveTenant {
@@ -549,7 +596,11 @@ export interface CourierOrderSummary {
   item_summary: string;
   pickup_name: string | null;
   pickup_address: string | null;
+  pickup_latitude?: number | null;
+  pickup_longitude?: number | null;
   delivery_address?: string | null;
+  delivery_latitude?: number | null;
+  delivery_longitude?: number | null;
   customer_phone?: string | null;
   courier_user_id?: number | null;
   order_channel?: string | null;
@@ -745,6 +796,13 @@ export interface TenantSummary {
   city?: string | null;
   /** Unique public path for /public-menu/{slug} and /{slug}/book; numeric id still works. */
   public_slug?: string | null;
+  /** Optional BYOD hostname (e.g. menu.restaurant.com); Host → public menu (#570). */
+  custom_domain?: string | null;
+  /** menu_first (default) | storefront — custom-domain guest home (#595). */
+  public_layout_template?: 'menu_first' | 'storefront' | string | null;
+  storefront_nav_about?: boolean;
+  storefront_nav_book?: boolean;
+  storefront_nav_waitlist?: boolean;
   opening_hours?: string | null;
   /** Google review URL (tenant settings). */
   public_google_review_url?: string | null;
@@ -777,6 +835,9 @@ export interface TenantSummary {
   guest_birthday_capture_enabled?: boolean;
   guest_birthday_marketing_enabled?: boolean;
   guest_birthday_consent_text?: string | null;
+  /** SMS marketing consent on public book (#592). */
+  sms_marketing_enabled?: boolean;
+  sms_consent_text?: string | null;
   /** Public careers / Trabaja con nosotros (#447). */
   careers_enabled?: boolean;
   careers_why_text?: string | null;
@@ -1482,7 +1543,46 @@ export interface ProductBulkImportConfirmResult {
   product_ids: number[];
 }
 
-/** Tables / billing-customers CSV migration import (#467). */
+export type ProductBulkPriceRounding =
+  | 'none'
+  | 'ending_95'
+  | 'ending_99'
+  | 'ending_00'
+  | 'step_10'
+  | 'step_50';
+
+export interface ProductBulkPriceAdjustRequest {
+  percent: number;
+  rounding: ProductBulkPriceRounding;
+  product_ids?: number[] | null;
+}
+
+export interface ProductBulkPriceAdjustRow {
+  product_id: number;
+  name: string;
+  old_price_cents: number;
+  new_price_cents: number;
+  changed: boolean;
+  skipped: boolean;
+  skip_reason?: string | null;
+}
+
+export interface ProductBulkPriceAdjustPreview {
+  items: ProductBulkPriceAdjustRow[];
+  summary: {
+    total: number;
+    changed: number;
+    skipped: number;
+  };
+}
+
+export interface ProductBulkPriceAdjustResult {
+  updated: number;
+  skipped: number;
+  product_ids: number[];
+}
+
+/** Tables / billing-customers / historical-orders CSV migration import (#467 / #589). */
 export interface MigrationCsvPreviewRow {
   row_index: number;
   name: string;
@@ -1502,6 +1602,14 @@ export interface MigrationCsvPreviewRow {
   match_key?: string | null;
   existing_customer_id?: number | null;
   floor_id?: number | null;
+  external_ref?: string | null;
+  ordered_at?: string | null;
+  table_name?: string | null;
+  customer_name?: string | null;
+  payment_method?: string | null;
+  line_count?: number | null;
+  lines_total_cents?: number | null;
+  existing_order_id?: number | null;
 }
 
 export interface MigrationCsvPreviewResponse {
@@ -1512,6 +1620,7 @@ export interface MigrationCsvPreviewResponse {
     invalid: number;
     create: number;
     update: number;
+    skip?: number;
     floors_to_create?: number;
     match_mode?: string;
   };
@@ -1524,6 +1633,7 @@ export interface MigrationCsvConfirmResult {
   floors_created?: number;
   table_ids?: number[];
   customer_ids?: number[];
+  order_ids?: number[];
 }
 
 /** Choice option: plain label, or label + per-option price delta in cents (#451). */
@@ -1761,6 +1871,7 @@ export interface ReservationCreate {
   guest_birthday_month?: number | null;
   guest_birthday_day?: number | null;
   guest_birthday_marketing_consent?: boolean | null;
+  sms_marketing_consent?: boolean | null;
 }
 
 export interface ReservationUpdate {
@@ -1782,6 +1893,7 @@ export interface ReservationUpdate {
   guest_birthday_month?: number | null;
   guest_birthday_day?: number | null;
   guest_birthday_marketing_consent?: boolean | null;
+  sms_marketing_consent?: boolean | null;
 }
 
 /** Public update by token: delay notice, reservation notes, customer notes. */
@@ -1804,6 +1916,8 @@ export interface WaitingListEntry {
   notify_whatsapp?: boolean;
   notify_email?: boolean;
   notified_at: string | null;
+  /** Host calendar day YYYY-MM-DD; null = same-day walk-in (#579). */
+  preferred_date?: string | null;
   /** Set when status is seated (#561). */
   table_id?: number | null;
   seated_at?: string | null;
@@ -1822,7 +1936,24 @@ export interface WaitingListEntryCreate {
   party_size: number;
   notify_whatsapp?: boolean;
   notify_email?: boolean;
+  /** Optional YYYY-MM-DD for multi-day host calendar (#579). */
+  preferred_date?: string | null;
   tenant_id?: number;
+}
+
+/** GET /reservations/host-calendar — multi-day bookings + waitlist (#579). */
+export interface HostCalendarDay {
+  date: string;
+  is_today: boolean;
+  reservations: Reservation[];
+  waitlist: WaitingListEntry[];
+}
+
+export interface HostCalendarResponse {
+  from_date: string;
+  to_date: string;
+  today: string;
+  days: HostCalendarDay[];
 }
 
 export interface WaitingListNotifyResult {
@@ -2073,6 +2204,10 @@ export interface Order {
   delivery_address?: string | null;
   customer_phone?: string | null;
   courier_user_id?: number | null;
+  delivery_latitude?: number | null;
+  delivery_longitude?: number | null;
+  restaurant_latitude?: number | null;
+  restaurant_longitude?: number | null;
   delivery_integration_id?: number | null;
   external_order_ref?: string | null;
   hub_fulfillment?: HubFulfillment | null;
@@ -2095,6 +2230,8 @@ export interface OrderDeliveryUpdate {
   customer_name?: string | null;
   notes?: string | null;
   courier_user_id?: number | null;
+  delivery_latitude?: number | null;
+  delivery_longitude?: number | null;
 }
 
 export interface SatisfechoDeliveryOrderResponse {
@@ -2106,6 +2243,8 @@ export interface SatisfechoDeliveryOrderResponse {
   customer_name: string | null;
   notes?: string | null;
   courier_user_id: number | null;
+  delivery_latitude?: number | null;
+  delivery_longitude?: number | null;
   table_id?: number | null;
   created_at?: string | null;
 }
@@ -2270,6 +2409,19 @@ export interface TenantSettings {
   address?: string | null;
   city?: string | null;
   public_slug?: string | null;
+  /** Optional BYOD hostname (e.g. menu.restaurant.com); unset = platform host + public_slug only (#570). */
+  custom_domain?: string | null;
+  /** none | pending | verified (#574 ownership proof). */
+  custom_domain_status?: 'none' | 'pending' | 'verified' | string | null;
+  custom_domain_challenge?: string | null;
+  custom_domain_txt_name?: string | null;
+  custom_domain_http_path?: string | null;
+  custom_domain_verified_at?: string | null;
+  /** menu_first (default) | storefront (#595). */
+  public_layout_template?: 'menu_first' | 'storefront' | string | null;
+  storefront_nav_about?: boolean;
+  storefront_nav_book?: boolean;
+  storefront_nav_waitlist?: boolean;
   website?: string | null;
   tax_id?: string | null;
   cif?: string | null;
@@ -2296,6 +2448,8 @@ export interface TenantSettings {
   strict_must_pay_takeaway?: boolean;
   strict_must_pay_delivery?: boolean;
   strict_must_pay_allow_override?: boolean;
+  /** Warehouse ship/adjust may go below zero when true (#588). Default false. */
+  inventory_allow_negative_stock?: boolean;
   currency?: string | null;
   currency_code?: string | null;
   default_language?: string | null;
@@ -2304,9 +2458,13 @@ export interface TenantSettings {
   country_code?: string | null;
   stripe_secret_key?: string | null;
   stripe_publishable_key?: string | null;
+  /** Stripe Dashboard webhook signing secret (whsec_…); leave blank to keep (#596). */
+  stripe_webhook_secret?: string | null;
   /** When true, guest menu/delivery may offer Stripe stablecoin (crypto) pay (#439). */
   stripe_crypto_enabled?: boolean;
   revolut_merchant_secret?: string | null;
+  /** Revolut Merchant webhook signing secret; leave blank to keep (#596). */
+  revolut_webhook_secret?: string | null;
   /** Owner checklist (#463): cash-only OK without Stripe/Revolut. */
   cash_only_payments_ack?: boolean;
   logo_size_bytes?: number | null;
@@ -2327,12 +2485,21 @@ export interface TenantSettings {
   delivery_radius_meters?: number | null;
   /** JSON array string of allowed postal codes, or empty to clear */
   delivery_postal_codes?: string | null;
+  /** Auto-assign least-busy courier when Satisfecho Delivery has no courier (#593) */
+  delivery_auto_assign_enabled?: boolean | null;
   // Per-tenant SMTP / email (optional; fallback to global config)
   smtp_host?: string | null;
   smtp_port?: number | null;
   smtp_use_tls?: boolean | null;
   smtp_user?: string | null;
   smtp_password?: string | null;
+  /** Twilio ContentSid (HX…) for Meta-approved reservation reminders (#598). */
+  whatsapp_content_sid?: string | null;
+  whatsapp_twilio_account_sid?: string | null;
+  whatsapp_twilio_from?: string | null;
+  /** Write-only; leave blank to keep. */
+  whatsapp_twilio_auth_token?: string | null;
+  whatsapp_twilio_auth_token_set?: boolean;
   email_from?: string | null;
   email_from_name?: string | null;
   /** Plain-text subject/body with {{placeholders}} for reservation confirmations */
@@ -2385,6 +2552,12 @@ export interface TenantSettings {
   guest_birthday_marketing_enabled?: boolean | null;
   /** GDPR consent copy shown when marketing is enabled. */
   guest_birthday_consent_text?: string | null;
+  /** SMS marketing / win-back (#592); default off. */
+  sms_marketing_enabled?: boolean | null;
+  sms_win_back_enabled?: boolean | null;
+  sms_win_back_days?: number | null;
+  sms_consent_text?: string | null;
+  sms_twilio_from?: string | null;
   /** Public careers / Trabaja con nosotros (#447). */
   careers_enabled?: boolean | null;
   careers_why_text?: string | null;
@@ -2739,6 +2912,13 @@ export class ApiService {
       }
     });
     return this.http.post<RegisterResponse>(`${this.apiUrl}/register`, null, { params });
+  }
+
+  recordRegisterPageVisit(body: Record<string, string>): Observable<{ status: string; id?: number }> {
+    return this.http.post<{ status: string; id?: number }>(
+      `${this.apiUrl}/public/register-visit`,
+      body,
+    );
   }
 
   verifyOwnerSignupEmail(email: string, code: string): Observable<{
@@ -3135,13 +3315,72 @@ export class ApiService {
     }>(`${this.apiUrl}/customer/register`, body, { params });
   }
 
-  customerLogin(email: string, password: string): Observable<{ status: string; email_verified: boolean }> {
+  customerLogin(email: string, password: string): Observable<{ status: string; email_verified: boolean; mfa_enabled?: boolean }> {
     const params = new HttpParams().set('lang', this.language.getLanguage());
-    return this.http.post<{ status: string; email_verified: boolean }>(
+    return this.http.post<{ status: string; email_verified: boolean; mfa_enabled?: boolean }>(
       `${this.apiUrl}/customer/token`,
       { email, password },
       { params, withCredentials: true },
     );
+  }
+
+  customerVerifyMfa(tempToken: string, code: string): Observable<{ status: string; email_verified: boolean; mfa_enabled?: boolean }> {
+    const params = new HttpParams().set('lang', this.language.getLanguage());
+    return this.http.post<{ status: string; email_verified: boolean; mfa_enabled?: boolean }>(
+      `${this.apiUrl}/customer/mfa/verify`,
+      { temp_token: tempToken, code },
+      { params, withCredentials: true },
+    );
+  }
+
+  getCustomerMfaStatus(): Observable<CustomerMfaStatus> {
+    return this.http.get<CustomerMfaStatus>(`${this.apiUrl}/customer/mfa/status`, {
+      withCredentials: true,
+    });
+  }
+
+  setupCustomerMfa(): Observable<{ secret: string; provisioning_uri: string }> {
+    const params = new HttpParams().set('lang', this.language.getLanguage());
+    return this.http.post<{ secret: string; provisioning_uri: string }>(
+      `${this.apiUrl}/customer/mfa/setup`,
+      {},
+      { params, withCredentials: true },
+    );
+  }
+
+  confirmCustomerMfa(code: string): Observable<{
+    status: string;
+    mfa_enabled: boolean;
+    recovery_codes: string[];
+  }> {
+    const params = new HttpParams().set('lang', this.language.getLanguage());
+    return this.http.post<{ status: string; mfa_enabled: boolean; recovery_codes: string[] }>(
+      `${this.apiUrl}/customer/mfa/confirm`,
+      { code },
+      { params, withCredentials: true },
+    );
+  }
+
+  disableCustomerMfa(password: string): Observable<{ status: string; mfa_enabled: boolean }> {
+    const params = new HttpParams().set('lang', this.language.getLanguage());
+    return this.http.post<{ status: string; mfa_enabled: boolean }>(
+      `${this.apiUrl}/customer/mfa/disable`,
+      { password },
+      { params, withCredentials: true },
+    );
+  }
+
+  regenerateCustomerMfaBackupCodes(password: string): Observable<{
+    status: string;
+    recovery_codes: string[];
+    recovery_codes_remaining: number;
+  }> {
+    const params = new HttpParams().set('lang', this.language.getLanguage());
+    return this.http.post<{
+      status: string;
+      recovery_codes: string[];
+      recovery_codes_remaining: number;
+    }>(`${this.apiUrl}/customer/mfa/backup-codes`, { password }, { params, withCredentials: true });
   }
 
   customerLogout(): Observable<unknown> {
@@ -3180,6 +3419,33 @@ export class ApiService {
     );
   }
 
+  /** Issue or return fiscal alta for a customer-owned order (#584). */
+  issueCustomerOrderFiscalInvoice(orderId: number): Observable<FiscalInvoicePublic> {
+    return this.http.post<FiscalInvoicePublic>(
+      `${this.apiUrl}/customer/orders/${orderId}/fiscal-invoice/issue`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  getCustomerOrderFiscalInvoice(orderId: number): Observable<FiscalInvoicePublic> {
+    return this.http.get<FiscalInvoicePublic>(
+      `${this.apiUrl}/customer/orders/${orderId}/fiscal-invoice`,
+      { withCredentials: true },
+    );
+  }
+
+  /**
+   * Download printable Factura HTML (issues fiscal alta when needed).
+   * Uses credentials so the browser cookie is sent; open as blob URL.
+   */
+  getCustomerOrderInvoiceHtml(orderId: number): Observable<Blob> {
+    return this.http.get(`${this.apiUrl}/customer/orders/${orderId}/invoice`, {
+      withCredentials: true,
+      responseType: 'blob',
+    });
+  }
+
   // Platform operator portal
   getPlatformMe(): Observable<PlatformInfo> {
     return this.http.get<PlatformInfo>(`${this.apiUrl}/platform/me`);
@@ -3199,6 +3465,14 @@ export class ApiService {
     return this.http.get<PlatformTenantSummary[]>(`${this.apiUrl}/platform/tenants`);
   }
 
+  getPlatformSignupAttribution(days: number = 30): Observable<PlatformSignupAttributionResponse> {
+    const params = new HttpParams().set('days', String(days));
+    return this.http.get<PlatformSignupAttributionResponse>(
+      `${this.apiUrl}/platform/signup-attribution`,
+      { params },
+    );
+  }
+
   getPlatformTenant(tenantId: number): Observable<PlatformTenantDetail> {
     return this.http.get<PlatformTenantDetail>(`${this.apiUrl}/platform/tenants/${tenantId}`);
   }
@@ -3213,6 +3487,21 @@ export class ApiService {
     return this.http.put<PlatformSupportContact[]>(`${this.apiUrl}/platform/support-contacts`, {
       contacts,
     });
+  }
+
+  getPlatformActivationSettings(): Observable<PlatformActivationSettings> {
+    return this.http.get<PlatformActivationSettings>(
+      `${this.apiUrl}/platform/activation-notifications/settings`
+    );
+  }
+
+  putPlatformActivationSettings(
+    body: Partial<PlatformActivationSettings>
+  ): Observable<PlatformActivationSettings> {
+    return this.http.put<PlatformActivationSettings>(
+      `${this.apiUrl}/platform/activation-notifications/settings`,
+      body
+    );
   }
 
   getPublicPlatformSupportContacts(): Observable<PlatformSupportContact[]> {
@@ -3254,6 +3543,18 @@ export class ApiService {
   }): Observable<PlatformFeatureDigestCampaign> {
     return this.http.post<PlatformFeatureDigestCampaign>(
       `${this.apiUrl}/platform/feature-digest/campaigns`,
+      body
+    );
+  }
+
+  sendPlatformFeatureDigestTest(body: {
+    to_email: string;
+    subject: string;
+    body_html: string;
+    body_text?: string;
+  }): Observable<{ ok: boolean; to_email: string; detail?: string | null }> {
+    return this.http.post<{ ok: boolean; to_email: string; detail?: string | null }>(
+      `${this.apiUrl}/platform/feature-digest/test-send`,
       body
     );
   }
@@ -3366,6 +3667,24 @@ export class ApiService {
     });
   }
 
+  previewProductBulkPriceAdjust(
+    body: ProductBulkPriceAdjustRequest
+  ): Observable<ProductBulkPriceAdjustPreview> {
+    return this.http.post<ProductBulkPriceAdjustPreview>(
+      `${this.apiUrl}/products/bulk-price-adjust/preview`,
+      body
+    );
+  }
+
+  confirmProductBulkPriceAdjust(
+    body: ProductBulkPriceAdjustRequest
+  ): Observable<ProductBulkPriceAdjustResult> {
+    return this.http.post<ProductBulkPriceAdjustResult>(
+      `${this.apiUrl}/products/bulk-price-adjust/confirm`,
+      body
+    );
+  }
+
   previewTablesBulkImportCsv(csv: string): Observable<MigrationCsvPreviewResponse> {
     return this.http.post<MigrationCsvPreviewResponse>(`${this.apiUrl}/tables/bulk-import/preview-csv`, {
       csv,
@@ -3388,6 +3707,16 @@ export class ApiService {
       `${this.apiUrl}/billing-customers/bulk-import/confirm`,
       { items }
     );
+  }
+
+  previewOrdersBulkImportCsv(csv: string): Observable<MigrationCsvPreviewResponse> {
+    return this.http.post<MigrationCsvPreviewResponse>(`${this.apiUrl}/orders/bulk-import/preview-csv`, {
+      csv,
+    });
+  }
+
+  confirmOrdersBulkImport(items: MigrationCsvPreviewRow[]): Observable<MigrationCsvConfirmResult> {
+    return this.http.post<MigrationCsvConfirmResult>(`${this.apiUrl}/orders/bulk-import/confirm`, { items });
   }
 
   getProductQuestions(productId: number): Observable<ProductQuestionStaff[]> {
@@ -3464,19 +3793,42 @@ export class ApiService {
   }
 
   // Reservations (staff)
-  getReservations(params?: { date?: string; status?: string; phone?: string }): Observable<Reservation[]> {
+  getHostCalendar(params: { from_date: string; to_date: string }): Observable<HostCalendarResponse> {
+    const httpParams = new HttpParams()
+      .set('from_date', params.from_date)
+      .set('to_date', params.to_date);
+    return this.http.get<HostCalendarResponse>(`${this.apiUrl}/reservations/host-calendar`, {
+      params: httpParams,
+    });
+  }
+
+  getReservations(params?: {
+    date?: string;
+    from_date?: string;
+    to_date?: string;
+    status?: string;
+    phone?: string;
+  }): Observable<Reservation[]> {
     let httpParams = new HttpParams();
     if (params?.date) httpParams = httpParams.set('reservation_date', params.date);
+    if (params?.from_date) httpParams = httpParams.set('from_date', params.from_date);
+    if (params?.to_date) httpParams = httpParams.set('to_date', params.to_date);
     if (params?.status) httpParams = httpParams.set('status', params.status);
     if (params?.phone) httpParams = httpParams.set('phone', params.phone);
     return this.http.get<Reservation[]>(`${this.apiUrl}/reservations`, { params: httpParams });
   }
 
-  getWaitingList(params?: { status?: string; phone?: string; active_only?: boolean }): Observable<WaitingListEntry[]> {
+  getWaitingList(params?: {
+    status?: string;
+    phone?: string;
+    active_only?: boolean;
+    for_date?: string;
+  }): Observable<WaitingListEntry[]> {
     let httpParams = new HttpParams();
     if (params?.status) httpParams = httpParams.set('status', params.status);
     if (params?.phone) httpParams = httpParams.set('phone', params.phone);
     if (params?.active_only === false) httpParams = httpParams.set('active_only', 'false');
+    if (params?.for_date) httpParams = httpParams.set('for_date', params.for_date);
     return this.http.get<WaitingListEntry[]>(`${this.apiUrl}/waiting-list`, { params: httpParams });
   }
 
@@ -3558,8 +3910,11 @@ export class ApiService {
     }>(`${this.apiUrl}/reservations/slot-capacity`, { params });
   }
 
-  createReservation(data: ReservationCreate): Observable<Reservation> {
-    return this.http.post<Reservation>(`${this.apiUrl}/reservations`, data);
+  createReservation(data: ReservationCreate, idempotencyKey?: string): Observable<Reservation> {
+    const headers = idempotencyKey
+      ? new HttpHeaders({ 'Idempotency-Key': idempotencyKey })
+      : undefined;
+    return this.http.post<Reservation>(`${this.apiUrl}/reservations`, data, { headers });
   }
 
   updateReservation(id: number, data: ReservationUpdate): Observable<Reservation> {
@@ -3598,8 +3953,19 @@ export class ApiService {
     return this.http.get<Reservation>(`${this.apiUrl}/reservations/by-token`, { params: { token } });
   }
 
-  createReservationPublic(data: ReservationCreate): Observable<Reservation> {
-    return this.http.post<Reservation>(`${this.apiUrl}/reservations`, data);
+  createReservationPublic(data: ReservationCreate, idempotencyKey?: string): Observable<Reservation> {
+    const headers = idempotencyKey
+      ? new HttpHeaders({ 'Idempotency-Key': idempotencyKey })
+      : undefined;
+    return this.http.post<Reservation>(`${this.apiUrl}/reservations`, data, { headers });
+  }
+
+  /** Client key for Idempotency-Key on reservation create (UUID, 8–64 chars). */
+  newReservationIdempotencyKey(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    return `res${Date.now()}${Math.random().toString(36).slice(2, 12)}`;
   }
 
   getNextAvailableReservation(
@@ -3823,9 +4189,11 @@ export class ApiService {
     tenantId: number,
     body: PublicSatisfechoDeliveryOrderCreate,
   ): Observable<PublicSatisfechoDeliveryOrderResponse> {
+    // withCredentials so a verified customer_access_token cookie can link order.customer_id (#585).
     return this.http.post<PublicSatisfechoDeliveryOrderResponse>(
       `${this.apiUrl}/public/tenants/${tenantId}/satisfecho-delivery`,
       body,
+      { withCredentials: true },
     );
   }
 
@@ -3876,6 +4244,41 @@ export class ApiService {
       status,
       user_id: userId
     });
+  }
+
+  /** Batch item status update (#586). */
+  updateOrderItemsBatchStatus(
+    orderId: number,
+    items: { item_id: number; status: string }[],
+    userId?: number,
+  ): Observable<any> {
+    return this.http.put(`${this.apiUrl}/orders/${orderId}/items/batch-status`, {
+      items,
+      user_id: userId,
+    });
+  }
+
+  /** Mark specific lines delivered in one request (#586). */
+  markOrderItemsDelivered(orderId: number, itemIds: number[], userId?: number): Observable<any> {
+    return this.http.put(`${this.apiUrl}/orders/${orderId}/items/mark-delivered`, {
+      item_ids: itemIds,
+      user_id: userId,
+    });
+  }
+
+  /** Replace product on an unpaid undelivered line (#586). */
+  replaceOrderItemStaff(
+    orderId: number,
+    itemId: number,
+    body: {
+      product_id: number;
+      source?: 'tenant_product' | 'product' | null;
+      notes?: string | null;
+      customization_answers?: Record<string, unknown> | null;
+      line_modifiers?: OrderLineModifiers | Record<string, unknown> | null;
+    },
+  ): Observable<any> {
+    return this.http.put(`${this.apiUrl}/orders/${orderId}/items/${itemId}/replace`, body);
   }
 
   holdOrderItem(orderId: number, itemId: number): Observable<any> {
@@ -4026,6 +4429,8 @@ export class ApiService {
     notes?: string;
     client_created_at?: string;
     payment_intent?: 'cash' | 'card';
+    /** Cash-only tip cents (#591); omit for card. */
+    tip_amount_cents?: number;
   }): Observable<{
     status: string;
     order_id: number;
@@ -4036,6 +4441,7 @@ export class ApiService {
     table_id: number | null;
     table_name: string | null;
     idempotency_key: string;
+    tip_amount_cents?: number | null;
   }> {
     return this.http.post<{
       status: string;
@@ -4047,7 +4453,35 @@ export class ApiService {
       table_id: number | null;
       table_name: string | null;
       idempotency_key: string;
+      tip_amount_cents?: number | null;
     }>(`${this.apiUrl}/orders/offline-cash`, body);
+  }
+
+  /** Sync add-item queued while offline onto an open table order (#590). 409 = conflict UI. */
+  syncOfflineAddItems(body: {
+    idempotency_key: string;
+    order_id: number;
+    table_id: number;
+    items: { product_id: number; quantity: number; notes?: string }[];
+    expected_fingerprint: string;
+    force?: boolean;
+    client_created_at?: string;
+  }): Observable<{
+    status: string;
+    order_id: number;
+    table_id: number | null;
+    table_name: string | null;
+    fingerprint: string | null;
+    idempotency_key: string;
+  }> {
+    return this.http.post<{
+      status: string;
+      order_id: number;
+      table_id: number | null;
+      table_name: string | null;
+      fingerprint: string | null;
+      idempotency_key: string;
+    }>(`${this.apiUrl}/orders/offline-add-items`, body);
   }
 
   /** Deliver all active items and mark order paid in one request (staff fast checkout). */
@@ -4754,6 +5188,27 @@ export class ApiService {
     );
   }
 
+  /** Check DNS TXT / HTTP well-known proof for pending custom_domain (#574). */
+  verifyTenantCustomDomain(): Observable<{
+    ok: boolean;
+    method: string;
+    custom_domain: string | null;
+    custom_domain_status: string;
+    custom_domain_verified_at: string | null;
+    custom_domain_txt_name: string | null;
+    custom_domain_http_path: string | null;
+  }> {
+    return this.http.post<{
+      ok: boolean;
+      method: string;
+      custom_domain: string | null;
+      custom_domain_status: string;
+      custom_domain_verified_at: string | null;
+      custom_domain_txt_name: string | null;
+      custom_domain_http_path: string | null;
+    }>(`${this.apiUrl}/tenant/settings/custom-domain/verify`, {});
+  }
+
   getOpeningHoursSchedule(): Observable<OpeningHoursScheduleResponse> {
     return this.http.get<OpeningHoursScheduleResponse>(`${this.apiUrl}/tenant/opening-hours/schedule`);
   }
@@ -5128,6 +5583,41 @@ export class ApiService {
 
   getPublicTenant(tenantRef: number | string): Observable<TenantSummary> {
     return this.http.get<TenantSummary>(`${this.apiUrl}/public/tenants/${tenantRef}`);
+  }
+
+  /**
+   * Resolve current Host (or explicit host) to a tenant custom domain (#570).
+   * 404 when platform host or no match.
+   */
+  resolvePublicHost(host?: string | null): Observable<{
+    tenant_id: number;
+    name: string;
+    public_slug: string | null;
+    custom_domain: string | null;
+    public_menu_path: string;
+    root_path?: string;
+    public_layout_template?: string | null;
+    storefront_nav_about?: boolean;
+    storefront_nav_book?: boolean;
+    storefront_nav_waitlist?: boolean;
+  }> {
+    let params = new HttpParams();
+    const h = (host || '').trim();
+    if (h) {
+      params = params.set('host', h);
+    }
+    return this.http.get<{
+      tenant_id: number;
+      name: string;
+      public_slug: string | null;
+      custom_domain: string | null;
+      public_menu_path: string;
+      root_path?: string;
+      public_layout_template?: string | null;
+      storefront_nav_about?: boolean;
+      storefront_nav_book?: boolean;
+      storefront_nav_waitlist?: boolean;
+    }>(`${this.apiUrl}/public/resolve-host`, { params });
   }
 
   /** Read-only grouped menu for a tenant (public marketing / QR menu page). */

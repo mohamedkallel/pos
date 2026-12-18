@@ -2,6 +2,8 @@
 
 When code is pushed to the **production branch** (**`master`**) of **https://github.com/satisfecho/pos**, GitHub Actions deploys to **amvara9** (167.235.138.59). Pushes to **`development`** do **not** trigger deploy (merge **`development` → `master`** to ship). Rename **`master` → `main`** on GitHub if your policy uses **`main`**; then update `.github/workflows/deploy-amvara9.yml` **`push.branches`** accordingly.
 
+**Security scanners (not deploy):** CodeQL, Dependabot, and `npm`/`pip-audit` workflows run on **`development`** and **`master`**. They do not SSH to amvara9. See [0114-security-program.md](0114-security-program.md) and [SECURITY.md](../SECURITY.md).
+
 **Daily promote (agent loop):** **`agents2/pos-cursor-loop.sh`** step **009** runs **`scripts/promote-development-to-master.sh`** after the committer when **`development`** is ahead of **`master`** and the last master tip is at least **`AGENT_PROMOTE_INTERVAL_HOURS`** old (default **24**). That merge+push to **`master`** is what triggers this workflow. Manual: `AGENT_PROMOTE_FORCE=1 ./scripts/promote-development-to-master.sh` (optional **`AGENT_PROMOTE_WAIT_DEPLOY=1`** to poll the Actions run).
 
 **Downtime policy:** Routine deploy still stops the app tier briefly (build runs while live). Routine **`development` → `master`** promote runs only in the night window **02:00-05:00 Europe/Madrid** (end exclusive; override with `AGENT_PROMOTE_WINDOW_*`). Only human **`AGENT_PROMOTE_FORCE=1`** bypasses the window; security/urgent auto-force skips the 24h cadence but still waits for night. See [0113-amvara9-deploy-downtime-window.md](0113-amvara9-deploy-downtime-window.md). Deferred zero-downtime / registry path: [0029](0029-deployment-images-plan-next-month.md).
@@ -85,9 +87,13 @@ MARKETING_SYNC_FORCE=1 MARKETING_VERIFY_NO_PLACEHOLDERS=1 bash scripts/sync-all-
 - **Trigger:** Push to **`master`** only (not **`development`**); **`workflow_dispatch`** for manual deploy
 - **Concurrency:** A single **`deploy-amvara9`** group queues jobs so two pushes cannot overlap on the same server checkout.
 - **Steps:** Fetch marketing artifacts (see above) → SSH to amvara9 (port **`DEPLOY_SSH_PORT`**, default **60022**) → `git fetch` → **`git checkout` + `reset --hard` to the pushed branch** (`${{ github.ref_name }}`, e.g. `master`) → marketing rsync → **`bash scripts/deploy-amvara9.sh`**
-- **Deploy script behaviour (GitHub #49):**
+- **Deploy script behaviour (GitHub #49 / #618):**
   - **`docker compose build`** for **back** and **front** runs **before** stopping app containers; a failed build leaves the previous stack running.
-  - By default, **`docker compose down` is not used**; only **front**, **haproxy**, **ws-bridge**, and **back** are stopped so **db** and **redis** stay up. Override with **`DEPLOY_FULL_DOWN=1`** on the server for a full teardown.
+  - By default, **`docker compose down` is not used**; **front**, **ws-bridge**, and **back** are stopped for migrate while **haproxy** stays up until the final recreate (shorter empty-edge window). **db** and **redis** stay up. Override with **`DEPLOY_FULL_DOWN=1`** on the server for a full teardown.
+  - After app-tier stop, deploy writes **`tmp/pos-deploy-amvara9.lock`**. An **EXIT** trap (and INT/TERM/HUP) best-effort runs **`docker compose up -d`** if the script dies before a successful **`up -d`**. Force-remove **`pos-haproxy`** only when **`up`** fails (name/port binds), not before migrate.
+  - Workflow SSH uses **`ConnectTimeout`** + keepalives; the deploy step has **`timeout-minutes: 20`**. On deploy-step failure, Actions runs **`FORCE_RECOVER=1 bash scripts/recover-amvara9-app-tier.sh`** on the host (job stays **failed** so incomplete deploys are visible).
+  - One-command manual recovery: **`cd /development/pos && FORCE_RECOVER=1 bash scripts/recover-amvara9-app-tier.sh`**.
+  - Optional host watchdog (every 5 min): **`scripts/watchdog-amvara9-app-tier.sh`** - skips while the deploy lock is fresh; if **`pos-haproxy` / `pos-back` / `pos-front`** are missing, runs recovery. Distinct from the agent-loop watchdog.
   - **`git remote get-url origin`** must contain **`satisfecho/pos`** unless **`SKIP_ORIGIN_CHECK=1`** (forks/mirrors).
   - Migrations run with **strict failure** (script exits if migrate or sync-idempotent fails).
   - After **`up -d`**, the script waits for **`http://127.0.0.1:8020/health`** inside the **back** container (retries) instead of a fixed long sleep.
@@ -133,7 +139,7 @@ If the demo account **ralf@roeber.de** no longer works on amvara9, it was almost
 
 ## Daily demo data reset (tenant 1)
 
-Demo restaurant **tenant 1** accumulates orders, reservations, and waiting-list entries from sales demos. To keep Informes and demo flows fresh, reset and re-seed **orders** (including Satisfecho Delivery samples), **reservations**, and **waiting-list entries** for tenant 1 only (tables, products, and users are untouched) with the idempotent wrapper:
+Demo restaurant **tenant 1** accumulates orders, reservations, and waiting-list entries from sales demos. To keep Informes and demo flows fresh, reset and re-seed **orders** (including Satisfecho Delivery samples), **reservations**, and **waiting-list entries** for tenant 1 only (tables and users are untouched; products are not deleted, but `seed_demo_products` fills any missing DEMO_PRODUCTS names on tenant 1) with the idempotent wrapper:
 
 ```bash
 cd /development/pos
@@ -158,6 +164,21 @@ Or add the line manually with `crontab -e`:
 ```
 
 Ensure the script is executable (`chmod +x scripts/reset-demo-data-on-server.sh`; it is committed executable in the repo). If `check_demo_tables` fails (missing T01-T10), repair tables first (`python -m app.seeds.seed_demo_tables`) before relying on the daily reset.
+
+## App-tier watchdog after interrupted deploy (#618)
+
+If CI/SSH dies after app containers were stopped and before **`up -d`**, **`unless-stopped`** does **not** restart them (explicit **`stop`**). Deploy itself traps and best-effort restores; Actions also runs **`scripts/recover-amvara9-app-tier.sh`** when the deploy step fails.
+
+**Optional host cron (every 5 min)** as a second line of defense (skips while **`tmp/pos-deploy-amvara9.lock`** is fresh, default 45 min):
+
+```bash
+crontab -l 2>/dev/null | grep -q 'watchdog-amvara9-app-tier.sh' || (
+  crontab -l 2>/dev/null
+  echo '*/5 * * * * cd /development/pos && ./scripts/watchdog-amvara9-app-tier.sh >>/var/log/pos-app-tier-watchdog.log 2>&1'
+) | crontab -
+```
+
+Status only: **`./scripts/watchdog-amvara9-app-tier.sh --status`**. Disable auto-recover with **`POS_APP_TIER_AUTO_RECOVER=0`**. Static check: **`./scripts/test-deploy-amvara9-recovery.sh`**.
 
 ## Unpaid public Satisfecho Delivery cleanup (all tenants)
 
@@ -207,6 +228,24 @@ Restaurant tenants with no owner login for **30 days** get a **7-day** removal w
 ```
 
 Separate from the tenant-1 demo reset and the unpaid public delivery cleanup.
+
+### BYOD ACME for verified custom domains (#594)
+
+After ownership is verified in Settings, the edge can issue Let's Encrypt certs into `certbot/haproxy-certs/` (SNI). Fail closed for pending hosts. See `docs/0120-byod-custom-domain.md` and `certbot/README.md`.
+
+```bash
+# One-shot / after a new verified domain (requires ACME_ENABLED=1 in the environment or config.env)
+cd /development/pos && ACME_ENABLED=1 ./scripts/issue-byod-acme-certs.sh --dry-run
+cd /development/pos && ACME_ENABLED=1 ./scripts/issue-byod-acme-certs.sh
+```
+
+**Host cron (optional, UTC daily at 04:20)** - keeps BYOD lineages issued/refreshed; pair with certbot's own renew timer and the deploy hook:
+
+```cron
+20 4 * * * cd /development/pos && ACME_ENABLED=1 ./scripts/issue-byod-acme-certs.sh >>/var/log/pos-byod-acme.log 2>&1
+```
+
+Install renew hook once: `sudo ln -sf /development/pos/scripts/renew-byod-acme-hook.sh /etc/letsencrypt/renewal-hooks/deploy/pos-byod-acme.sh`. Do not put Let's Encrypt account private keys in `config.env`.
 
 ## Virgin / fresh install (fully automatic)
 

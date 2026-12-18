@@ -9,7 +9,7 @@ import {
 } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { FormsModule } from '@angular/forms';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { TranslatePipe, TranslateDirective, TranslateService } from '@ngx-translate/core';
 import { ApiService, MenuResponse } from '../services/api.service';
 import { environment } from '../../environments/environment';
 import {
@@ -55,7 +55,7 @@ export interface DisplayOrder {
   selector: 'app-customer-display',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslateModule],
+  imports: [FormsModule, TranslatePipe, TranslateDirective],
   template: `
     <div
       class="cd-root"

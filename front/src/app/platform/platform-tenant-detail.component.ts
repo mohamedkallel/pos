@@ -1,12 +1,12 @@
 import { Component, inject, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { TranslateModule } from '@ngx-translate/core';
+import { TranslatePipe, TranslateDirective } from '@ngx-translate/core';
 import { ApiService, PlatformTenantDetail } from '../services/api.service';
 
 @Component({
   selector: 'app-platform-tenant-detail',
   standalone: true,
-  imports: [RouterLink, TranslateModule],
+  imports: [RouterLink, TranslatePipe, TranslateDirective],
   template: `
     <div class="platform-page">
       <header class="platform-header">
@@ -53,6 +53,26 @@ import { ApiService, PlatformTenantDetail } from '../services/api.service';
             <dd>{{ tenant()!.tenant_phone || '—' }}</dd>
             <dt>{{ 'PLATFORM_DASHBOARD.COL_CREATED' | translate }}</dt>
             <dd>{{ formatDate(tenant()!.created_at) }}</dd>
+            <dt>{{ 'PLATFORM_DASHBOARD.COL_SIGNUP_SOURCE' | translate }}</dt>
+            <dd>
+              @if (tenant()!.signup_source_category) {
+                {{ ('PLATFORM_DASHBOARD.ATTR_CAT_' + tenant()!.signup_source_category!.toUpperCase()) | translate }}
+              } @else {
+                —
+              }
+            </dd>
+            <dt>{{ 'PLATFORM_DASHBOARD.COL_REFERRER' | translate }}</dt>
+            <dd>{{ tenant()!.signup_referrer_host || '—' }}</dd>
+            <dt>{{ 'PLATFORM_DASHBOARD.ATTR_LANDING' | translate }}</dt>
+            <dd class="cell-ellipsis" [title]="tenant()!.signup_landing_path || ''">
+              {{ tenant()!.signup_landing_path || '—' }}
+            </dd>
+            <dt>utm_source</dt>
+            <dd>{{ tenant()!.signup_utm_source || '—' }}</dd>
+            <dt>utm_medium</dt>
+            <dd>{{ tenant()!.signup_utm_medium || '—' }}</dd>
+            <dt>utm_campaign</dt>
+            <dd>{{ tenant()!.signup_utm_campaign || '—' }}</dd>
             @if (tenant()!.address) {
               <dt>{{ 'PLATFORM_DASHBOARD.ADDRESS' | translate }}</dt>
               <dd>{{ tenant()!.address }}</dd>

@@ -376,6 +376,87 @@ async function main() {
       await browser.close();
       process.exit(1);
     }
+    const kdsStrip = await page.evaluate(() => {
+      const kitchen = document.querySelector('[data-testid="waiter-floor-open-kitchen"]');
+      const bar = document.querySelector('[data-testid="waiter-floor-open-bar"]');
+      return {
+        kitchenHref: kitchen?.getAttribute('href') || '',
+        barHref: bar?.getAttribute('href') || '',
+      };
+    });
+    if (!kdsStrip.kitchenHref.includes('/kitchen') || !kdsStrip.barHref.includes('/bar')) {
+      console.log('FAIL: Strip Kitchen/Bar links missing when expanded (#578):', kdsStrip);
+      await browser.close();
+      process.exit(1);
+    }
+    console.log('   Strip Kitchen/Bar links OK (#578):', kdsStrip);
+    // Strip KDS link text vs panel bg must meet WCAG AA (~4.5:1) for small type (#578).
+    const kdsContrast = await page.evaluate(() => {
+      const parseRgb = (css) => {
+        const s = css || '';
+        let m = s.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+        if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
+        // color-mix() may serialize as color(srgb 0-1 channels)
+        m = s.match(/color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/i);
+        if (m) {
+          return [
+            Math.round(Number(m[1]) * 255),
+            Math.round(Number(m[2]) * 255),
+            Math.round(Number(m[3]) * 255),
+          ];
+        }
+        return null;
+      };
+      const channel = (c) => {
+        const s = c / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      };
+      const lum = (rgb) => 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2]);
+      const ratioOf = (a, b) => {
+        const L1 = lum(a);
+        const L2 = lum(b);
+        const lighter = Math.max(L1, L2);
+        const darker = Math.min(L1, L2);
+        return (lighter + 0.05) / (darker + 0.05);
+      };
+      const opaqueBg = (el) => {
+        let node = el;
+        while (node) {
+          const bg = window.getComputedStyle(node).backgroundColor;
+          if (bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)') {
+            const rgb = parseRgb(bg);
+            if (rgb) return { bg, rgb };
+          }
+          node = node.parentElement;
+        }
+        return { bg: 'rgb(255, 255, 255)', rgb: [255, 255, 255] };
+      };
+      const results = [];
+      for (const testId of ['waiter-floor-open-kitchen', 'waiter-floor-open-bar']) {
+        const el = document.querySelector(`[data-testid="${testId}"]`);
+        if (!el) {
+          results.push({ testId, ok: false, ratio: 0, reason: 'missing' });
+          continue;
+        }
+        const fgCss = window.getComputedStyle(el).color;
+        const fg = parseRgb(fgCss);
+        const { bg, rgb: bgRgb } = opaqueBg(el);
+        if (!fg || !bgRgb) {
+          results.push({ testId, ok: false, ratio: 0, fg: fgCss, bg });
+          continue;
+        }
+        const ratio = Math.round(ratioOf(fg, bgRgb) * 100) / 100;
+        results.push({ testId, ok: ratio >= 4.5, ratio, fg: fgCss, bg });
+      }
+      return results;
+    });
+    const contrastFail = kdsContrast.find((r) => !r.ok);
+    if (contrastFail) {
+      console.log('FAIL: Strip Kitchen/Bar link contrast < 4.5:1 (#578):', kdsContrast);
+      await browser.close();
+      process.exit(1);
+    }
+    console.log('   Strip Kitchen/Bar link contrast OK (#578):', kdsContrast);
 
     // Strip cues (#546): when any cue exists, each shows table + waiting age in meta.
     const stripCueMeta = await page.evaluate(() => {
@@ -922,6 +1003,79 @@ async function main() {
       }
     }
 
+    // Recent order dialog (#645): stay on /waiter; print + email entry points.
+    let recentBtn = await page.$('[data-testid="waiter-floor-recent-orders-list"] button');
+    if (!recentBtn) {
+      const tableTestIds = await page.evaluate(() =>
+        Array.from(document.querySelectorAll('[data-testid^="waiter-floor-table-"]'))
+          .map((el) => el.getAttribute('data-testid'))
+          .filter(Boolean)
+          .slice(0, 12),
+      );
+      for (const testid of tableTestIds) {
+        const el = await page.$(`[data-testid="${testid}"]`);
+        if (!el) continue;
+        await el.click();
+        await sleep(400);
+        recentBtn = await page.$('[data-testid="waiter-floor-recent-orders-list"] button');
+        if (recentBtn) break;
+      }
+    }
+    if (!recentBtn) {
+      console.log('WARN: No recent-order row; skipped popover print/email (#645).');
+    } else {
+      await recentBtn.click();
+      await sleep(400);
+      const pop = await page.evaluate(() => ({
+        path: location.pathname,
+        modal: !!document.querySelector('[data-testid="waiter-floor-recent-order-modal"]'),
+        print: !!document.querySelector('[data-testid="waiter-floor-recent-order-print"]'),
+        email: !!document.querySelector('[data-testid="waiter-floor-recent-order-email"]'),
+        total: !!document.querySelector('[data-testid="waiter-floor-recent-order-total"]'),
+      }));
+      if (pop.path !== '/waiter' || !pop.modal || !pop.print || !pop.email || !pop.total) {
+        console.log('FAIL: Recent order popover missing print/email or left /waiter (#645):', pop);
+        await browser.close();
+        process.exit(1);
+      }
+      await page.click('[data-testid="waiter-floor-recent-order-email"]');
+      await sleep(300);
+      const emailOpen = await page.evaluate(() => ({
+        path: location.pathname,
+        email: !!document.querySelector('[data-testid="waiter-floor-email-invoice-modal"]'),
+        recent: !!document.querySelector('[data-testid="waiter-floor-recent-order-modal"]'),
+      }));
+      if (emailOpen.path !== '/waiter' || !emailOpen.email || !emailOpen.recent) {
+        console.log('FAIL: Email invoice from recent order did not stay on floor (#645):', emailOpen);
+        await browser.close();
+        process.exit(1);
+      }
+      await page.keyboard.press('Escape');
+      await sleep(250);
+      const afterEmail = await page.evaluate(() => ({
+        path: location.pathname,
+        email: !!document.querySelector('[data-testid="waiter-floor-email-invoice-modal"]'),
+        recent: !!document.querySelector('[data-testid="waiter-floor-recent-order-modal"]'),
+      }));
+      if (afterEmail.path !== '/waiter' || afterEmail.email || !afterEmail.recent) {
+        console.log('FAIL: Closing email invoice left the recent-order dialog (#645):', afterEmail);
+        await browser.close();
+        process.exit(1);
+      }
+      await page.click('[data-testid="waiter-floor-recent-order-close"]');
+      await sleep(250);
+      const closed = await page.evaluate(() => ({
+        path: location.pathname,
+        recent: !!document.querySelector('[data-testid="waiter-floor-recent-order-modal"]'),
+      }));
+      if (closed.path !== '/waiter' || closed.recent) {
+        console.log('FAIL: Recent order dialog did not close on the floor (#645):', closed);
+        await browser.close();
+        process.exit(1);
+      }
+      console.log('   Recent order popover print/email entry OK (#645)');
+    }
+
     // Service run checklist (#555): when feature is on and visit is active, Done advances the step.
     const serviceRun = await page.evaluate(() => {
       const root = document.querySelector('[data-testid="waiter-floor-service-run"]');
@@ -1453,6 +1607,50 @@ async function main() {
     }
     await overflowBtn.click();
     await sleep(200);
+    const kdsOverflow = await page.evaluate(() => {
+      const kitchen = document.querySelector('[data-testid="waiter-floor-overflow-kitchen"]');
+      const bar = document.querySelector('[data-testid="waiter-floor-overflow-bar"]');
+      return {
+        kitchenHref: kitchen?.getAttribute('href') || '',
+        barHref: bar?.getAttribute('href') || '',
+      };
+    });
+    if (!kdsOverflow.kitchenHref.includes('/kitchen') || !kdsOverflow.barHref.includes('/bar')) {
+      console.log('FAIL: Overflow Kitchen/Bar KDS links missing (#578):', kdsOverflow);
+      await browser.close();
+      process.exit(1);
+    }
+    console.log('   Overflow Kitchen/Bar links OK (#578):', kdsOverflow);
+    const setupJump = await page.evaluate(() => {
+      const setup = document.querySelector('[data-testid="waiter-floor-setup-link"]');
+      const qr = document.querySelector('qrcode, canvas.qr, [data-testid*="qr"], .table-qr, app-qrcode');
+      const addTable = document.querySelector('[data-testid="tables-canvas-add-table-btn"]');
+      const saveLayout = document.querySelector('[data-testid="tables-canvas-save-layout"]');
+      const palette = document.querySelector('[data-testid="tables-canvas-shape-palette"]');
+      return {
+        setupHref: setup?.getAttribute('href') || '',
+        hasSetup: !!setup,
+        qr: !!qr,
+        addTable: !!addTable,
+        saveLayout: !!saveLayout,
+        palette: !!palette,
+      };
+    });
+    if (setupJump.qr || setupJump.addTable || setupJump.saveLayout || setupJump.palette) {
+      console.log('FAIL: Layout/QR chrome on Waiter floor overflow (#580):', setupJump);
+      await browser.close();
+      process.exit(1);
+    }
+    if (setupJump.hasSetup && !setupJump.setupHref.includes('/tables/canvas')) {
+      console.log('FAIL: Tables setup overflow must jump to /tables/canvas (#580):', setupJump);
+      await browser.close();
+      process.exit(1);
+    }
+    console.log(
+      setupJump.hasSetup
+        ? `   Overflow Tables setup jump OK (#580): ${setupJump.setupHref}`
+        : '   Overflow Tables setup hidden (no table:write) (#580)'
+    );
     const dayThemeBtn = await page.$('[data-testid="waiter-floor-theme-day"]');
     if (!dayThemeBtn) {
       console.log('FAIL: Theme picker missing inside overflow menu.');

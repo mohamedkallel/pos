@@ -102,6 +102,16 @@ class Tenant(SQLModel, table=True):
     city: str | None = Field(default=None, max_length=120)
     # Unique public path segment for /public-menu/{slug}; numeric id still works
     public_slug: str | None = Field(default=None, max_length=160, index=True)
+    # Optional BYOD hostname (e.g. menu.restaurant.com); Host → public menu (#570)
+    custom_domain: str | None = Field(default=None, max_length=253, index=True)
+    # Ownership proof (#574): resolve-host only when verified_at is set
+    custom_domain_verified_at: datetime | None = Field(default=None)
+    custom_domain_challenge: str | None = Field(default=None, max_length=64)
+    # Public layout on verified custom domain (#595): menu_first (default) | storefront
+    public_layout_template: str = Field(default="menu_first", max_length=32)
+    storefront_nav_about: bool = Field(default=True)
+    storefront_nav_book: bool = Field(default=True)
+    storefront_nav_waitlist: bool = Field(default=True)
     website: str | None = None
     tax_id: str | None = None  # Tax ID / VAT number (e.g. DE123456789)
     cif: str | None = None  # CIF / NIF (Spain: B12345678)
@@ -150,10 +160,14 @@ class Tenant(SQLModel, table=True):
     )  # Stripe publishable key for this tenant
     # Guest Pay with crypto (Stripe stablecoin / Crypto payment method); requires Stripe keys + Dashboard enablement
     stripe_crypto_enabled: bool = Field(default=False)
+    # Stripe Dashboard signing secret (whsec_…) for POST /public/webhooks/stripe/{tenant_id} (#596)
+    stripe_webhook_secret: str | None = Field(default=None)
 
     revolut_merchant_secret: str | None = Field(
         default=None
     )  # Revolut Merchant API secret for this tenant (online payments via Revolut)
+    # Revolut Merchant webhook signing secret for POST /public/webhooks/revolut/{tenant_id} (#596)
+    revolut_webhook_secret: str | None = Field(default=None)
 
     # Owner onboarding checklist (#463): explicit cash-only path (no Stripe/Revolut)
     cash_only_payments_ack: bool = Field(default=False)
@@ -162,6 +176,9 @@ class Tenant(SQLModel, table=True):
     # inventory_tracking_enabled: bool = Field(
     #     default=False
     # )  # Enable auto-deduction on orders
+
+    # Warehouse transfers / adjust (#588): allow location qty below zero (default off)
+    inventory_allow_negative_stock: bool = Field(default=False)
 
     # Location verification for GPS-based order validation
     latitude: float | None = Field(default=None)
@@ -181,6 +198,14 @@ class Tenant(SQLModel, table=True):
     # restaurant_contact_block_html; see reservation_email_template.py)
     reservation_confirmation_email_subject: str | None = Field(default=None)
     reservation_confirmation_email_body: str | None = Field(default=None)
+
+    # Per-tenant WhatsApp reminders (Twilio); fallback to platform TWILIO_* (#598)
+    whatsapp_content_sid: str | None = Field(default=None, max_length=64)
+    whatsapp_twilio_account_sid: str | None = Field(default=None, max_length=64)
+    whatsapp_twilio_from: str | None = Field(default=None, max_length=32)
+    whatsapp_twilio_auth_token_encrypted: str | None = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
 
     # Working plan: notify owner when staff update the schedule
     working_plan_updated_at: datetime | None = Field(default=None)
@@ -226,12 +251,21 @@ class Tenant(SQLModel, table=True):
     guest_birthday_marketing_enabled: bool = Field(default=False)
     guest_birthday_consent_text: str | None = Field(default=None)  # GDPR copy when marketing enabled
 
+    # SMS marketing / win-back (#592); Twilio SMS; default off
+    sms_marketing_enabled: bool = Field(default=False)
+    sms_win_back_enabled: bool = Field(default=False)
+    sms_win_back_days: int = Field(default=60)
+    sms_consent_text: str | None = Field(default=None)
+    sms_twilio_from: str | None = Field(default=None, max_length=32)
+
     # Satisfecho Delivery: flat fee + coverage (postal list and/or radius from lat/lng)
     delivery_fee_cents: int = Field(default=0)
     delivery_radius_meters: int | None = Field(default=None)
     delivery_postal_codes: str | None = Field(
         default=None
     )  # JSON array of allowed postal codes, e.g. ["28001","28002"]
+    # Auto-assign courier when creating/paying Satisfecho Delivery with no courier (#593)
+    delivery_auto_assign_enabled: bool = Field(default=False)
 
     # Public careers / "Trabaja con nosotros" (#447); default off
     careers_enabled: bool = Field(default=False)
@@ -378,13 +412,39 @@ class Tenant(SQLModel, table=True):
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
 
+    # First-touch signup attribution (owner /register)
+    signup_referrer_host: str | None = Field(default=None, max_length=253)
+    signup_utm_source: str | None = Field(default=None, max_length=120)
+    signup_utm_medium: str | None = Field(default=None, max_length=120)
+    signup_utm_campaign: str | None = Field(default=None, max_length=120)
+    signup_landing_path: str | None = Field(default=None, max_length=500)
+    signup_source_category: str | None = Field(default=None, max_length=32, index=True)
+
     users: list["User"] = Relationship(back_populates="tenant")
+
+
+class RegisterPageVisit(SQLModel, table=True):
+    """Anonymous /register page hit for conversion metrics (no PII)."""
+
+    __tablename__ = "register_page_visit"
+
+    id: int | None = Field(default=None, primary_key=True)
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
+    )
+    referrer_host: str | None = Field(default=None, max_length=253)
+    utm_source: str | None = Field(default=None, max_length=120)
+    utm_medium: str | None = Field(default=None, max_length=120)
+    utm_campaign: str | None = Field(default=None, max_length=120)
+    landing_path: str | None = Field(default=None, max_length=500)
+    source_category: str = Field(default="unknown", max_length=32, index=True)
 
 
 class User(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     email: str = Field(unique=True, index=True)
-    hashed_password: str
+    hashed_password: str = Field(exclude=True)
     full_name: str | None = None
     token_version: int = Field(default=0)  # Increment to invalidate all tokens
     # DB type is user_role (migrations); SQLAlchemy default would be userrole — bind explicitly.
@@ -415,7 +475,9 @@ class User(SQLModel, table=True):
 
     # Owner signup email verification (#442). Default True so existing / admin-created staff stay active.
     email_verified: bool = Field(default=True)
-    email_verification_code_hash: str | None = Field(default=None, max_length=64, index=True)
+    email_verification_code_hash: str | None = Field(
+        default=None, max_length=64, index=True, exclude=True
+    )
     email_verification_sent_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
@@ -425,7 +487,9 @@ class User(SQLModel, table=True):
 
     # Platform monthly feature digest (#453). Default subscribed; honor unsubscribe token.
     feature_digest_subscribed: bool = Field(default=True)
-    feature_digest_unsub_token: str | None = Field(default=None, max_length=64, index=True)
+    feature_digest_unsub_token: str | None = Field(
+        default=None, max_length=64, index=True, exclude=True
+    )
 
     # Owner onboarding checklist (#463): per-user dismiss (re-open from Settings → Setup)
     onboarding_checklist_dismissed_at: datetime | None = Field(
@@ -540,6 +604,28 @@ class PasswordResetToken(SQLModel, table=True):
     )
 
 
+class RefreshTokenFamily(SQLModel, table=True):
+    """One refresh-token family per login session; current_jti is the only live refresh (#597)."""
+
+    __tablename__ = "refresh_token_family"
+
+    id: str = Field(max_length=36, primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    current_jti: str = Field(max_length=36, index=True)
+    revoked_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    expires_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
 class Customer(SQLModel, table=True):
     """
     End-user diner account (registration / login / order history).
@@ -562,11 +648,31 @@ class Customer(SQLModel, table=True):
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
     token_version: int = Field(default=0)
+    # Optional TOTP (#583). Never serialize secrets on CustomerResponse /me.
+    otp_secret: str | None = Field(default=None, max_length=64, exclude=True)
+    otp_enabled: bool = Field(default=False)
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
         sa_column=Column(DateTime(timezone=True), nullable=False),
     )
     updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class CustomerOtpRecoveryCode(SQLModel, table=True):
+    """Hashed single-use recovery codes for end-user Customer MFA (#583)."""
+
+    __tablename__ = "customer_otp_recovery_code"
+
+    id: int | None = Field(default=None, primary_key=True)
+    customer_id: int = Field(foreign_key="customer.id", index=True)
+    code_hash: str = Field(max_length=64, index=True)
+    used_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
         sa_column=Column(DateTime(timezone=True), nullable=False),
     )
@@ -596,6 +702,7 @@ class CustomerResponse(SQLModel):
     tax_id: str | None = None
     address: str | None = None
     email_verified: bool = False
+    mfa_enabled: bool = False
     created_at: datetime | None = None
 
 
@@ -648,6 +755,12 @@ class PlatformTenantSummary(SQLModel):
     user_count: int = 0
     order_count: int = 0
     reservation_count: int = 0
+    signup_referrer_host: str | None = None
+    signup_utm_source: str | None = None
+    signup_utm_medium: str | None = None
+    signup_utm_campaign: str | None = None
+    signup_landing_path: str | None = None
+    signup_source_category: str | None = None
 
 
 class PlatformActiveTenant(SQLModel):
@@ -675,6 +788,47 @@ class PlatformTenantDetail(PlatformTenantSummary):
     address: str | None = None
     website: str | None = None
     staff_users: list[PlatformStaffContact] = []
+
+
+class SignupAttributionSourceRow(SQLModel):
+    name: str
+    signups: int
+    percent: float
+
+
+class SignupAttributionCategoryRow(SQLModel):
+    category: str
+    signups: int = 0
+
+
+class SignupAttributionVisitCategoryRow(SQLModel):
+    category: str
+    visits: int = 0
+
+
+class SignupAttributionReferrerRow(SQLModel):
+    host: str
+    signups: int
+
+
+class PlatformSignupAttributionResponse(SQLModel):
+    days: int
+    signup_total: int
+    visit_total: int
+    conversion_percent: float | None = None
+    by_category: list[SignupAttributionCategoryRow] = []
+    visit_by_category: list[SignupAttributionVisitCategoryRow] = []
+    sources: list[SignupAttributionSourceRow] = []
+    top_referrers: list[SignupAttributionReferrerRow] = []
+
+
+class RegisterPageVisitBody(SQLModel):
+    referrer: str | None = None
+    referrer_host: str | None = None
+    utm_source: str | None = None
+    utm_medium: str | None = None
+    utm_campaign: str | None = None
+    landing_path: str | None = None
 
 
 class PlatformLoginSummary(SQLModel):
@@ -1223,6 +1377,22 @@ class Reservation(TenantMixin, table=True):
     guest_birthday_month: int | None = Field(default=None)  # 1–12
     guest_birthday_day: int | None = Field(default=None)  # 1–31
     guest_birthday_marketing_consent: bool = Field(default=False)
+    # SMS marketing consent captured at booking (#592)
+    sms_marketing_consent: bool = Field(default=False)
+
+
+class SmsMarketingContact(TenantMixin, table=True):
+    """Tenant-scoped SMS marketing opt-in/out for win-back (#592)."""
+
+    __tablename__ = "sms_marketing_contact"
+    id: int | None = Field(default=None, primary_key=True)
+    phone_e164: str = Field(max_length=40, index=True)
+    display_name: str | None = Field(default=None, max_length=200)
+    opted_in: bool = Field(default=True)
+    unsubscribe_token: str = Field(max_length=64, index=True)
+    last_win_back_sent_at: datetime | None = Field(default=None)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 class WaitingListStatus(str, Enum):
@@ -1234,7 +1404,7 @@ class WaitingListStatus(str, Enum):
 
 
 class WaitingListEntry(TenantMixin, table=True):
-    """Walk-in waiting list queue (no reservation date/time)."""
+    """Walk-in waiting list queue. preferred_date NULL = same-day; set = host calendar day (#579)."""
 
     __tablename__ = "waiting_list_entry"
     id: int | None = Field(default=None, primary_key=True)
@@ -1246,6 +1416,8 @@ class WaitingListEntry(TenantMixin, table=True):
     notify_whatsapp: bool = Field(default=False)
     notify_email: bool = Field(default=False)
     notified_at: datetime | None = Field(default=None)
+    # Optional host calendar day (#579); NULL keeps same-day walk-in behaviour
+    preferred_date: date | None = Field(default=None, index=True)
     # Seat binding (#561): set when status becomes seated
     table_id: int | None = Field(default=None, foreign_key="table.id", index=True)
     seated_at: datetime | None = Field(default=None)
@@ -1664,6 +1836,9 @@ class Order(TenantMixin, table=True):
     customer_phone: str | None = Field(default=None, max_length=40)
     courier_user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
     delivery_fee_cents: int = Field(default=0)  # Snapshot of tenant delivery fee at create
+    # Drop-off coords for staff/courier maps (#593); not exposed on public track
+    delivery_latitude: float | None = Field(default=None)
+    delivery_longitude: float | None = Field(default=None)
     # Floor/terrace surcharge snapshotted when paid; while unpaid, payable uses live floor % (#482)
     floor_surcharge_cents: int = Field(default=0)
     floor_surcharge_percent: int = Field(default=0)
@@ -1760,6 +1935,25 @@ class OfflineOrderIdempotency(TenantMixin, table=True):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
+class ReservationCreateIdempotency(TenantMixin, table=True):
+    """Ledger so public/staff reservation creates can replay safely (#572)."""
+
+    __tablename__ = "reservation_create_idempotency"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "idempotency_key",
+            name="uq_reservation_create_idempotency_tenant_key",
+        ),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    idempotency_key: str = Field(max_length=64, index=True)
+    reservation_id: int = Field(foreign_key="reservation.id", index=True)
+    request_hash: str = Field(max_length=64)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
 class OrderItemStatus(str, Enum):
     pending = "pending"
     preparing = "preparing"
@@ -1827,6 +2021,13 @@ class UserRegister(SQLModel):
     email: str
     password: str
     full_name: str | None = None
+    # Optional first-touch attribution (also accepted as query params on POST /register)
+    referrer: str | None = None
+    referrer_host: str | None = None
+    utm_source: str | None = None
+    utm_medium: str | None = None
+    utm_campaign: str | None = None
+    landing_path: str | None = None
 
 
 class UserCreate(SQLModel):
@@ -1848,13 +2049,26 @@ class UserUpdate(SQLModel):
 
 
 class UserResponse(SQLModel):
-    """Model for user response (without sensitive data)."""
+    """Public staff profile (no password hash, OTP secret, or other credential material)."""
     id: int
     email: str
     full_name: str | None = None
     role: UserRole
     tenant_id: int | None = None
     provider_id: int | None = None
+
+    @classmethod
+    def from_user(cls, user: "User") -> "UserResponse":
+        if user.id is None:
+            raise ValueError("User must be persisted before building a public profile")
+        return cls(
+            id=user.id,
+            email=user.email,
+            full_name=user.full_name,
+            role=user.role,
+            tenant_id=user.tenant_id,
+            provider_id=getattr(user, "provider_id", None),
+        )
 
 
 class ProductUpdate(SQLModel):
@@ -1922,6 +2136,9 @@ class ReservationCreate(SQLModel):
     guest_birthday_month: int | None = None  # 1–12; pair with day or both omit
     guest_birthday_day: int | None = None  # 1–31
     guest_birthday_marketing_consent: bool | None = None
+    sms_marketing_consent: bool | None = None
+    # Optional; prefer Idempotency-Key header (#572). Body field for agents/clients without headers.
+    idempotency_key: str | None = Field(default=None, max_length=64)
 
 
 class ReservationUpdate(SQLModel):
@@ -1943,6 +2160,7 @@ class ReservationUpdate(SQLModel):
     guest_birthday_month: int | None = None
     guest_birthday_day: int | None = None
     guest_birthday_marketing_consent: bool | None = None
+    sms_marketing_consent: bool | None = None
 
 
 class ReservationStatusUpdate(SQLModel):
@@ -1960,6 +2178,8 @@ class WaitingListEntryCreate(SQLModel):
     party_size: int = Field(ge=1, le=99)
     notify_whatsapp: bool = False
     notify_email: bool = False
+    # Optional YYYY-MM-DD for multi-day host calendar (#579); public forms omit
+    preferred_date: str | date | None = None
     tenant_id: int | None = None  # Required for public create; staff use tenant from auth
 
 
@@ -2091,6 +2311,7 @@ class PublicReservationCreate(SQLModel):
     guest_birthday_month: int | None = None
     guest_birthday_day: int | None = None
     guest_birthday_marketing_consent: bool | None = None
+    sms_marketing_consent: bool | None = None
 
 
 class PublicReservationUpdate(SQLModel):
@@ -2190,6 +2411,8 @@ class SatisfechoDeliveryOrderCreate(SQLModel):
     customer_name: str | None = None
     notes: str | None = None  # delivery notes (stored on Order.notes)
     courier_user_id: int | None = None
+    delivery_latitude: float | None = None
+    delivery_longitude: float | None = None
 
 
 class PublicSatisfechoDeliveryOrderCreate(SQLModel):
@@ -2213,6 +2436,8 @@ class OrderDeliveryUpdate(SQLModel):
     customer_name: str | None = None
     notes: str | None = None
     courier_user_id: int | None = None
+    delivery_latitude: float | None = None
+    delivery_longitude: float | None = None
 
 
 class OrderStatusUpdate(SQLModel):
@@ -2243,6 +2468,38 @@ class CourierOrderAction(SQLModel):
 class OrderItemStatusUpdate(SQLModel):
     status: OrderItemStatus
     user_id: int | None = None  # Optional: who made the change
+
+
+class OrderItemBatchStatusEntry(SQLModel):
+    """One line in a batch item-status update (#586)."""
+
+    item_id: int
+    status: OrderItemStatus
+
+
+class OrderItemBatchStatusUpdate(SQLModel):
+    """Update several order lines in one request (#586)."""
+
+    items: list[OrderItemBatchStatusEntry]
+    user_id: int | None = None  # Optional: who made the change
+
+
+class OrderItemMarkDelivered(SQLModel):
+    """Mark specific order lines as delivered (#586)."""
+
+    item_ids: list[int]
+    user_id: int | None = None
+
+
+class OrderItemReplace(SQLModel):
+    """Replace product on an unpaid, undelivered line (#586)."""
+
+    product_id: int
+    source: str | None = None  # "tenant_product" or "product" (same as OrderItemCreate)
+    notes: str | None = None
+    # When set, replaces customization; omit to clear customizations on replace
+    customization_answers: dict | None = None
+    line_modifiers: dict | None = None
 
 
 class OrderItemRemove(SQLModel):
@@ -2301,6 +2558,9 @@ class OfflineCashOrderCreate(SQLModel):
     - ``cash`` (default): create paid cash order on sync (MVP #319).
     - ``card``: create unpaid order; staff collects card online after reconnect (#333).
       Never stores PAN/CVV — intent metadata only.
+
+    ``tip_amount_cents`` (optional, cash only): applied on sync with the paid cash order (#591).
+    Rejected when ``payment_intent`` is ``card`` and tip > 0. No offline card tips.
     """
 
     idempotency_key: str = Field(min_length=8, max_length=64)
@@ -2311,6 +2571,23 @@ class OfflineCashOrderCreate(SQLModel):
     # Client clock at queue time (advisory only; server timestamps win).
     client_created_at: datetime | None = None
     payment_intent: str = "cash"  # cash | card
+    tip_amount_cents: int | None = Field(default=None, ge=0)
+
+
+class OfflineAddItemsCreate(SQLModel):
+    """Staff offline → online add-item to an open table order (#590).
+
+    ``expected_fingerprint`` is captured at enqueue from the cached open order.
+    When the server fingerprint differs, sync returns 409 unless ``force`` is true.
+    """
+
+    idempotency_key: str = Field(min_length=8, max_length=64)
+    order_id: int
+    table_id: int
+    items: list[OrderItemCreate]
+    expected_fingerprint: str = Field(min_length=8, max_length=64)
+    force: bool = False
+    client_created_at: datetime | None = None
 
 
 class OrderBillingCustomerSet(SQLModel):
@@ -2366,6 +2643,11 @@ class TenantUpdate(SQLModel):
     address: str | None = None
     city: str | None = None
     public_slug: str | None = None
+    custom_domain: str | None = None
+    public_layout_template: str | None = None
+    storefront_nav_about: bool | None = None
+    storefront_nav_book: bool | None = None
+    storefront_nav_waitlist: bool | None = None
     website: str | None = None
     tax_id: str | None = None
     cif: str | None = None
@@ -2401,9 +2683,12 @@ class TenantUpdate(SQLModel):
     stripe_secret_key: str | None = None
     stripe_publishable_key: str | None = None
     stripe_crypto_enabled: bool | None = None
+    stripe_webhook_secret: str | None = None
     revolut_merchant_secret: str | None = None
+    revolut_webhook_secret: str | None = None
     cash_only_payments_ack: bool | None = None
     # inventory_tracking_enabled: bool | None = None  # Commented out - migration not applied
+    inventory_allow_negative_stock: bool | None = None
 
     # Location verification settings
     latitude: float | None = None
@@ -2424,6 +2709,11 @@ class TenantUpdate(SQLModel):
     email_from_name: str | None = None
     reservation_confirmation_email_subject: str | None = None
     reservation_confirmation_email_body: str | None = None
+
+    whatsapp_content_sid: str | None = None
+    whatsapp_twilio_account_sid: str | None = None
+    whatsapp_twilio_from: str | None = None
+    whatsapp_twilio_auth_token: str | None = None
 
     # Public-facing pages background color (hex, e.g. #1E22AA for RAL5002 Azul)
     public_background_color: str | None = None
@@ -2458,6 +2748,12 @@ class TenantUpdate(SQLModel):
     guest_birthday_marketing_enabled: bool | None = None
     guest_birthday_consent_text: str | None = None
 
+    sms_marketing_enabled: bool | None = None
+    sms_win_back_enabled: bool | None = None
+    sms_win_back_days: int | None = None
+    sms_consent_text: str | None = None
+    sms_twilio_from: str | None = None
+
     # Public careers / Trabaja con nosotros (#447)
     careers_enabled: bool | None = None
     careers_why_text: str | None = None
@@ -2467,6 +2763,7 @@ class TenantUpdate(SQLModel):
     delivery_fee_cents: int | None = None
     delivery_radius_meters: int | None = None
     delivery_postal_codes: str | None = None  # JSON array string or empty to clear
+    delivery_auto_assign_enabled: bool | None = None
 
     # Public Google / Maps review link (shown on feedback thank-you page)
     public_google_review_url: str | None = None
@@ -3268,6 +3565,46 @@ class PlatformMailSettings(SQLModel, table=True):
     email_from_name: str | None = Field(default=None, max_length=255)
     locale: str = Field(default="en", max_length=16)
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class PlatformActivationSettings(SQLModel, table=True):
+    """Singleton (id=1) platform activation / daily usage email toggles (#600)."""
+
+    __tablename__ = "platform_activation_settings"
+
+    id: int = Field(default=1, primary_key=True)
+    enabled: bool = Field(default=False)
+    notify_emails: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    event_first_menu_item: bool = Field(default=True)
+    event_first_table: bool = Field(default=True)
+    event_first_qr_menu: bool = Field(default=True)
+    event_first_order: bool = Field(default=True)
+    event_first_staff: bool = Field(default=True)
+    daily_summary_enabled: bool = Field(default=False)
+    daily_summary_send_time: str = Field(default="08:00", max_length=5)
+    daily_summary_last_sent_on: date | None = Field(
+        default=None, sa_column=Column(Date, nullable=True)
+    )
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class PlatformTenantActivationEvent(SQLModel, table=True):
+    """Idempotent per-tenant activation milestone marker (#600)."""
+
+    __tablename__ = "platform_tenant_activation_event"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "event_key", name="uq_platform_tenant_activation_event"
+        ),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    tenant_id: int = Field(foreign_key="tenant.id", index=True)
+    event_key: str = Field(max_length=64)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    notified_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
 
 
 class PlatformFeatureDigestCampaign(SQLModel, table=True):

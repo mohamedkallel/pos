@@ -17,7 +17,7 @@ import { environment } from '../../environments/environment';
 import { FocusFirstInputDirective } from '../shared/focus-first-input.directive';
 import { LanguagePickerComponent } from '../shared/language-picker.component';
 import { PublicProductDetailSheetComponent } from '../shared/public-product-detail-sheet.component';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { TranslatePipe, TranslateDirective, TranslateService } from '@ngx-translate/core';
 import { getSubcategoryLabel as resolveSubcategoryLabel } from '../shared/product-subcategory-label.util';
 import { productStockLeft } from '../shared/product-stock.util';
 import {
@@ -66,7 +66,7 @@ interface PlacedOrder {
     FocusFirstInputDirective,
     LanguagePickerComponent,
     PublicProductDetailSheetComponent,
-    TranslateModule,
+    TranslatePipe, TranslateDirective,
     SlicePipe,
     RouterLink,
   ],
@@ -318,12 +318,21 @@ export class MenuComponent implements OnInit, OnDestroy {
     return true;
   }
 
+  /** Guest menu session id - must be unpredictable (code-scanning:#16 js/insecure-randomness). */
   private generateUUID(): string {
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-      const r = Math.random() * 16 | 0;
-      const v = c === 'x' ? r : (r & 0x3 | 0x8);
-      return v.toString(16);
-    });
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    // Older browsers: CSPRNG via getRandomValues (no Math.random).
+    const bytes = new Uint8Array(16);
+    if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+      throw new Error('Secure random UUID unavailable');
+    }
+    crypto.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   }
 
   skipName() {
@@ -429,6 +438,9 @@ export class MenuComponent implements OnInit, OnDestroy {
 
           // Store new active_order_id
           localStorage.setItem(`active_order_${this.tableToken}`, currentOrderId);
+          // ngOnInit may have already fetched orders; reload after session reset.
+          this.loadStoredOrders();
+          this.loadOrderHistory();
         } else if (currentOrderId) {
           // Same session -- restore stored PIN
           localStorage.setItem(`active_order_${this.tableToken}`, currentOrderId);

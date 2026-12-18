@@ -7,7 +7,7 @@
  * - discovery assets Content-Type (not SPA HTML)
  * - JS-off HTML: title, H1, non-empty app-root
  * - sitemap loc reachability sample, canonicals, robots, real 404
- * - www vs apex consistency (canonical origin stays apex)
+ * - www → apex host redirect (301/302 to SEO_CANONICAL_ORIGIN, path preserved)
  * - normal UA vs crawler-like UA (no cloaking)
  *
  * Tip-of-tree registry assertions (localized H1/meta, signup→register, etc.) belong
@@ -79,13 +79,14 @@ function stripTags(s) {
 }
 
 function decodeEntities(s) {
+  // Unescape &amp; last so &amp;lt; / &amp;quot; etc. are not double-unescaped (js/double-escaping).
   return String(s)
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
-    .replace(/&apos;/g, "'");
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
 }
 
 function sleep(ms) {
@@ -181,6 +182,64 @@ function assertDiscovery(host, path, res, text, ctype, expectCtype) {
   if (ctype && !expectCtype.test(ctype)) {
     fail(`${host}${path} content-type expected ${expectCtype} got ${ctype}`);
   }
+}
+
+function isWwwAliasHost(host) {
+  try {
+    const h = new URL(host).hostname.toLowerCase();
+    const c = new URL(CANONICAL_ORIGIN).hostname.toLowerCase();
+    return h === `www.${c}`;
+  } catch {
+    return false;
+  }
+}
+
+/** www must host-redirect to apex (path preserved). Content checks run on apex only. */
+async function checkWwwRedirectHost(host) {
+  console.log(`\n=== Host ${host} (www → apex redirect) ===`);
+  const paths = [
+    '/',
+    '/robots.txt',
+    '/sitemap.xml',
+    '/llms.txt',
+    '/.well-known/ard.json',
+    ...SAMPLE_PATHS,
+    '/en/this-page-definitely-missing-seo-502',
+  ];
+  for (const path of paths) {
+    const { res, location } = await fetchWithRetry(`${host}${path}`);
+    console.log(`  ${path}: status=${res.status} location=${location}`);
+    if (![301, 302, 303, 307, 308].includes(res.status)) {
+      fail(`${host}${path} expected host redirect to ${CANONICAL_ORIGIN} got ${res.status}`);
+      continue;
+    }
+    let dest;
+    try {
+      dest = new URL(location, `${host}/`);
+    } catch {
+      fail(`${host}${path} redirect location unparseable: ${location}`);
+      continue;
+    }
+    const canonHost = new URL(CANONICAL_ORIGIN).hostname.toLowerCase();
+    if (dest.hostname.toLowerCase() !== canonHost) {
+      fail(
+        `${host}${path} redirect host must be ${canonHost} (got ${dest.hostname} via ${location})`,
+      );
+      continue;
+    }
+    const wantPath = path === '/' ? '/' : path;
+    const gotPath = dest.pathname || '/';
+    // Allow optional trailing slash differences on locale roots.
+    const norm = (p) => (p.length > 1 && p.endsWith('/') ? p.slice(0, -1) : p);
+    if (norm(gotPath) !== norm(wantPath) && !(wantPath === '/' && norm(gotPath) === '/')) {
+      // Root may land on / or stay / before apex locale redirect.
+      if (!(path === '/' && (gotPath === '/' || /\/(en|de|es)\/?$/.test(gotPath)))) {
+        fail(`${host}${path} redirect path expected ${wantPath} got ${gotPath} (${location})`);
+      }
+    }
+  }
+  console.log(`  www host-redirect to ${CANONICAL_ORIGIN} OK`);
+  return null;
 }
 
 async function checkHost(host) {
@@ -318,19 +377,6 @@ async function checkHost(host) {
   return homeRelease;
 }
 
-async function checkWwwConsistency(apexRelease, wwwRelease) {
-  if (!apexRelease || !wwwRelease) return;
-  if (apexRelease.version && wwwRelease.version && apexRelease.version !== wwwRelease.version) {
-    fail(
-      `www vs apex version mismatch: apex=${apexRelease.version} www=${wwwRelease.version}`,
-    );
-  }
-  if (apexRelease.commit && wwwRelease.commit && apexRelease.commit !== wwwRelease.commit) {
-    fail(`www vs apex commit mismatch: apex=${apexRelease.commit} www=${wwwRelease.commit}`);
-  }
-  console.log('\nwww vs apex release fingerprints match.');
-}
-
 function runPrerenderSmoke(apexHost) {
   return new Promise((resolve, reject) => {
     const script = join(__dirname, 'test-seo-prerender.mjs');
@@ -360,18 +406,15 @@ async function main() {
   if (EXPECTED_COMMIT) console.log('Expected commit:', EXPECTED_COMMIT);
   if (EXPECTED_VERSION) console.log('Expected version:', EXPECTED_VERSION);
 
-  const releases = [];
   for (const host of HOSTS) {
-    releases.push(await checkHost(host));
+    if (isWwwAliasHost(host)) {
+      await checkWwwRedirectHost(host);
+    } else {
+      await checkHost(host);
+    }
   }
 
-  const apex = HOSTS.find((h) => h === CANONICAL_ORIGIN) || HOSTS[0];
-  const www = HOSTS.find((h) => h.includes('www.'));
-  if (apex && www) {
-    const apexIdx = HOSTS.indexOf(apex);
-    const wwwIdx = HOSTS.indexOf(www);
-    await checkWwwConsistency(releases[apexIdx], releases[wwwIdx]);
-  }
+  const apex = HOSTS.find((h) => h === CANONICAL_ORIGIN) || HOSTS.find((h) => !isWwwAliasHost(h)) || HOSTS[0];
 
   if (NEST_PRERENDER) {
     try {

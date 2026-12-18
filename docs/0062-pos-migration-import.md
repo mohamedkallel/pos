@@ -1,7 +1,7 @@
 # Import / migration from an existing POS (CSV cutover)
 
-**Status:** Products + categories (#321 / #336); **tables + billing customers** (#467).  
-**Related:** umbrella [#52](https://github.com/satisfecho/pos/issues/52), `docs/0050-github-issue-52-split-plan.md` Issue 5, `docs/0032-github-issues-roadmap.md`, [#336](https://github.com/satisfecho/pos/issues/336), [#467](https://github.com/satisfecho/pos/issues/467).
+**Status:** Products + categories (#321 / #336); **tables + billing customers** (#467); **historical orders** (#589).  
+**Related:** umbrella [#52](https://github.com/satisfecho/pos/issues/52), `docs/0050-github-issue-52-split-plan.md` Issue 5, `docs/0032-github-issues-roadmap.md`, [#336](https://github.com/satisfecho/pos/issues/336), [#467](https://github.com/satisfecho/pos/issues/467), [#589](https://github.com/satisfecho/pos/issues/589).
 
 ## Approach (how others ingest menus → Satisfecho)
 
@@ -22,8 +22,7 @@ Restaurants switching from another system can load:
 1. **Menu catalog** - product name, price, category, optional fields (#321).
 2. **Tables** - name, seats, floor (creates floor if missing) (#467).
 3. **Billing customers (Factura)** - name plus email and/or tax id, optional company/address/phone (#467).
-
-Historical **orders** remain out of scope.
+4. **Historical orders** - past paid tickets with line items; optional table/customer (#589).
 
 ## Column map (CSV ↔ `Product`)
 
@@ -52,7 +51,7 @@ Sample file: `back/fixtures/migration/sample_products.csv`.
 | **Products → bulk import** | JSON paste/file; CSV/TSV paste/file (+ optional AI header map); menu photo (vision) | Only after preview **confirm** via `POST /products/bulk-import/confirm` |
 | **CLI** `python -m app.seeds.import_products_csv` | CSV file path | `--dry-run` (no write) or `--apply` (refuses if any row invalid) |
 
-API: `POST /products/bulk-import/preview-csv` with `{ "csv": "...", "use_ai_mapping": false }`.
+API: `POST /products/bulk-import/preview-csv` with `{ "csv": "...", "use_ai_mapping": false }`. On a blocking cell parse failure the response is **400** with detail `csv_cell_error:row=<line>:column=<header>:reason=<code>` (spreadsheet line includes the header as row 1) so staff can fix the cell without a generic import error.
 
 ## Pre-cutover checklist
 
@@ -72,7 +71,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml exec back \
   --dry-run
 ```
 
-Prints a per-row report (`create` / `update` / `INVALID`) and **writes nothing**. Exit code `1` if any row is invalid; `2` on parse/IO errors.
+Prints a per-row report (`create` / `update` / `INVALID`) and **writes nothing**. Invalid soft-validation rows name the **spreadsheet line** (header = 1) and **column** (e.g. `column=price:price_must_be_positive`). Hard parse failures (non-numeric cell, etc.) raise `csv_cell_error:row=…:column=…:reason=…` before any preview. Exit code `1` if any row is invalid; `2` on parse/IO errors.
 
 ## Apply
 
@@ -158,11 +157,53 @@ Staff: **Customers → Import CSV**. API: `POST /billing-customers/bulk-import/p
 
 Tests: `python3 -m pytest tests/test_import_tables_csv.py tests/test_import_billing_customers_csv.py -q` inside `back`.
 
+## Historical orders CSV (#589)
+
+One **CSV row per line item**. Rows that share the same ``external_ref`` become one order.
+
+| CSV column | Required | Maps to | Notes |
+|------------|----------|---------|--------|
+| `external_ref` | yes | idempotency key | Stored as `Order.external_order_ref` = `migration:{ref}`. Re-import skips. |
+| `ordered_at` | yes | `created_at` / `paid_at` | ISO-8601 or `DD/MM/YYYY` (optional time). |
+| `product_name` | yes | `OrderItem.product_name` | Must match an existing tenant product (case-insensitive). |
+| `quantity` | yes | `OrderItem.quantity` | 1-999. |
+| `unit_price` / `unit_price_cents` | no* | `OrderItem.price_cents` | Major units or cents. If omitted, uses catalog product price. |
+| `table` | no | `Order.table_id` | Match by table name; error if unknown. |
+| `customer_name` | no | `Order.customer_name` | |
+| `billing_customer_email` / `billing_customer_tax_id` | no | `billing_customer_id` | Must match an existing Factura customer when set. |
+| `payment_method` | no | `payment_method` | Default **`import`**. |
+| `notes` / `line_notes` | no | order / item notes | Order notes get an `[imported historical order]` prefix. |
+| `total` / `total_cents` | no | soft check | Soft-invalid if differs from sum of lines by more than 1 cent. |
+
+**Aliases** (case-insensitive): `order_ref`/`pedido` → `external_ref`, `date`/`fecha` → `ordered_at`, `producto`/`item` → `product_name`, `qty`/`cantidad` → `quantity`, `precio`/`preis` → `unit_price`, `mesa` → `table`.
+
+**Behaviour:**
+
+- Creates **`paid`** orders with **`delivered`** items only.
+- Does **not** allocate live fiscal invoice numbers (no VeriFactu / TSE rows).
+- Does **not** set `table.active_order_id` (no open-table cutover).
+- Products must already exist (import menu first via products CSV).
+- Max **2000** line rows / **500** logical orders per file.
+
+Sample: `back/fixtures/migration/sample_orders.csv`.
+
+```bash
+docker compose exec back python -m app.seeds.import_orders_csv \
+  --tenant-id 1 --csv /app/fixtures/migration/sample_orders.csv --dry-run
+
+docker compose exec back python -m app.seeds.import_orders_csv \
+  --tenant-id 1 --csv /app/fixtures/migration/sample_orders.csv --apply
+```
+
+Staff: **Orders → Import CSV** (owner/admin with `order:delete`). API: `POST /orders/bulk-import/preview-csv`, `POST /orders/bulk-import/confirm`.
+
+Tests: `python3 -m pytest tests/test_import_orders_csv.py -q` inside `back`.
+
 ## Non-goals
 
-- Historical order migration
 - Multi-file / multi-tenant batch in one command
 - Full Excel / `.xlsx` parser (export CSV first)
 - Images / SKU barcodes / stock quantities as first-class product import columns (SKU may be dropped only via explicit/AI map)
 - Provider catalog import
 - Separate floors-only CSV (floor column on tables CSV is enough for MVP)
+- Allocating live fiscal numbers for imported history (human/product decision if ever needed)

@@ -1,7 +1,8 @@
-import { Component, inject, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AgGridAngular } from 'ag-grid-angular';
 import {
+  CellClickedEvent,
   ColDef,
   ModuleRegistry,
   ClientSideRowModelModule,
@@ -13,17 +14,20 @@ import {
   themeQuartz,
   ICellRendererParams,
 } from 'ag-grid-community';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { TranslatePipe, TranslateDirective, TranslateService } from '@ngx-translate/core';
+import { Subscription } from 'rxjs';
 import {
   ApiService,
   PlatformActiveTenant,
   PlatformInfo,
   PlatformMetrics,
+  PlatformSignupAttributionResponse,
   PlatformTenantSummary,
   PlatformUsageDay,
 } from '../services/api.service';
 
 type UsageDays = 7 | 30 | 90 | 365 | 1095;
+type AttributionDays = 7 | 30 | 90;
 
 ModuleRegistry.registerModules([
   ClientSideRowModelModule,
@@ -37,7 +41,7 @@ ModuleRegistry.registerModules([
 @Component({
   selector: 'app-platform-dashboard',
   standalone: true,
-  imports: [RouterLink, TranslateModule, AgGridAngular],
+  imports: [RouterLink, TranslatePipe, TranslateDirective, AgGridAngular],
   template: `
     <div class="platform-page">
       <header class="platform-header">
@@ -206,6 +210,110 @@ ModuleRegistry.registerModules([
           }
         </section>
 
+        <section class="platform-section" data-testid="signup-attribution">
+          <div class="usage-head">
+            <h2>{{ 'PLATFORM_DASHBOARD.SIGNUP_SOURCES' | translate }}</h2>
+            <div class="usage-period" role="group" [attr.aria-label]="'PLATFORM_DASHBOARD.ATTR_PERIOD' | translate">
+              @for (d of attributionPeriods; track d) {
+                <button
+                  type="button"
+                  class="period-btn"
+                  [class.active]="attributionDays() === d"
+                  [attr.data-testid]="'attr-days-' + d"
+                  [attr.aria-pressed]="attributionDays() === d"
+                  (click)="setAttributionDays(d)"
+                  [disabled]="attributionLoading()"
+                >
+                  {{ ('PLATFORM_DASHBOARD.USAGE_DAYS_' + d) | translate }}
+                </button>
+              }
+            </div>
+          </div>
+          <p class="platform-muted section-hint">{{ 'PLATFORM_DASHBOARD.SIGNUP_SOURCES_HINT' | translate }}</p>
+          @if (attributionLoading() && !attribution()) {
+            <p class="platform-muted">{{ 'COMMON.LOADING' | translate }}</p>
+          } @else if (attribution()) {
+            <div class="attr-summary">
+              <span>{{ 'PLATFORM_DASHBOARD.ATTR_SIGNUPS' | translate }}: <strong>{{ attribution()!.signup_total }}</strong></span>
+              <span>{{ 'PLATFORM_DASHBOARD.ATTR_VISITS' | translate }}: <strong>{{ attribution()!.visit_total }}</strong></span>
+              <span>
+                {{ 'PLATFORM_DASHBOARD.ATTR_CONVERSION' | translate }}:
+                <strong>
+                  @if (attribution()!.conversion_percent != null) {
+                    {{ attribution()!.conversion_percent }}%
+                  } @else {
+                    —
+                  }
+                </strong>
+              </span>
+            </div>
+            <div class="attr-bars" data-testid="attr-category-bars">
+              @for (row of attribution()!.by_category; track row.category) {
+                <div class="attr-bar-row">
+                  <span class="attr-bar-label">{{ ('PLATFORM_DASHBOARD.ATTR_CAT_' + row.category.toUpperCase()) | translate }}</span>
+                  <div class="attr-bar-track">
+                    <div
+                      class="attr-bar-fill"
+                      [style.width.%]="categoryBarPercent(row.signups)"
+                    ></div>
+                  </div>
+                  <span class="attr-bar-count">{{ row.signups }}</span>
+                </div>
+              }
+            </div>
+            <div class="attr-tables">
+              <div class="table-wrap">
+                <h3>{{ 'PLATFORM_DASHBOARD.ATTR_SOURCES_TABLE' | translate }}</h3>
+                @if (attribution()!.sources.length === 0) {
+                  <p class="platform-muted">{{ 'PLATFORM_DASHBOARD.ATTR_EMPTY' | translate }}</p>
+                } @else {
+                  <table class="platform-table">
+                    <thead>
+                      <tr>
+                        <th>{{ 'PLATFORM_DASHBOARD.ATTR_SOURCE_NAME' | translate }}</th>
+                        <th>{{ 'PLATFORM_DASHBOARD.ATTR_SIGNUPS' | translate }}</th>
+                        <th>%</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of attribution()!.sources; track row.name) {
+                        <tr>
+                          <td>{{ row.name }}</td>
+                          <td>{{ row.signups }}</td>
+                          <td>{{ row.percent }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                }
+              </div>
+              <div class="table-wrap">
+                <h3>{{ 'PLATFORM_DASHBOARD.ATTR_TOP_REFERRERS' | translate }}</h3>
+                @if (attribution()!.top_referrers.length === 0) {
+                  <p class="platform-muted">{{ 'PLATFORM_DASHBOARD.ATTR_EMPTY' | translate }}</p>
+                } @else {
+                  <table class="platform-table">
+                    <thead>
+                      <tr>
+                        <th>{{ 'PLATFORM_DASHBOARD.ATTR_REFERRER' | translate }}</th>
+                        <th>{{ 'PLATFORM_DASHBOARD.ATTR_SIGNUPS' | translate }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of attribution()!.top_referrers; track row.host) {
+                        <tr>
+                          <td>{{ row.host }}</td>
+                          <td>{{ row.signups }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                }
+              </div>
+            </div>
+          }
+        </section>
+
         <section class="platform-section">
           <div class="section-head">
             <div>
@@ -239,6 +347,8 @@ ModuleRegistry.registerModules([
                 [paginationPageSize]="500"
                 [paginationPageSizeSelector]="[100, 250, 500, 1000]"
                 [animateRows]="true"
+                [suppressCellFocus]="true"
+                (cellClicked)="onTenantGridCellClicked($event)"
               />
             </div>
           }
@@ -286,7 +396,7 @@ ModuleRegistry.registerModules([
       }
     </div>
   `,
-  changeDetection: ChangeDetectionStrategy.Eager,
+  changeDetection: ChangeDetectionStrategy.Default,
   styles: [`
     .platform-page {
       min-height: 100vh;
@@ -482,6 +592,13 @@ ModuleRegistry.registerModules([
     }
     .top-stats { text-align: right; }
     .tenant-link { font-weight: 500; }
+    .action-link + .action-link { margin-left: 0.5rem; }
+    .tenants-grid a.tenant-link,
+    .tenants-grid a.action-link,
+    .tenants-grid a.owner-link {
+      cursor: pointer;
+      pointer-events: auto;
+    }
     .activity-count { display: block; font-weight: 600; }
     .activity-last { display: block; color: var(--color-text-muted); font-size: 0.75rem; }
     .table-wrap { overflow-x: auto; }
@@ -509,12 +626,52 @@ ModuleRegistry.registerModules([
     }
     .platform-muted { color: var(--color-text-muted); }
     .platform-error { color: var(--color-error); }
+    .attr-summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-4);
+      margin: 0 0 var(--space-4);
+      font-size: 0.9375rem;
+    }
+    .attr-bars { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: var(--space-4); }
+    .attr-bar-row {
+      display: grid;
+      grid-template-columns: 7rem 1fr 2.5rem;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.8125rem;
+    }
+    .attr-bar-label { color: var(--color-text-muted); }
+    .attr-bar-track {
+      height: 0.55rem;
+      background: var(--color-border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .attr-bar-fill {
+      height: 100%;
+      background: var(--color-primary, #0d9488);
+      border-radius: 999px;
+      min-width: 0;
+    }
+    .attr-bar-count { text-align: right; font-variant-numeric: tabular-nums; }
+    .attr-tables {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--space-4);
+    }
+    .attr-tables h3 { font-size: 0.9375rem; margin: 0 0 var(--space-2); }
+    @media (max-width: 800px) {
+      .attr-tables { grid-template-columns: 1fr; }
+      .attr-bar-row { grid-template-columns: 5.5rem 1fr 2rem; }
+    }
   `]
 })
-export class PlatformDashboardComponent implements OnInit {
+export class PlatformDashboardComponent implements OnInit, OnDestroy {
   private api = inject(ApiService);
   private router = inject(Router);
   private translate = inject(TranslateService);
+  private langSub?: Subscription;
 
   profile = signal<PlatformInfo | null>(null);
   metrics = signal<PlatformMetrics | null>(null);
@@ -526,8 +683,12 @@ export class PlatformDashboardComponent implements OnInit {
   usageSeries = signal<PlatformUsageDay[]>([]);
   topActive = signal<PlatformActiveTenant[]>([]);
   usageLoading = signal(false);
+  attributionDays = signal<AttributionDays>(30);
+  attribution = signal<PlatformSignupAttributionResponse | null>(null);
+  attributionLoading = signal(false);
 
   readonly usagePeriods: UsageDays[] = [7, 30, 90, 365, 1095];
+  readonly attributionPeriods: AttributionDays[] = [7, 30, 90];
   readonly chartPad = { left: 36, right: 10, top: 12, bottom: 28 };
   readonly chartWidth = 640;
   readonly chartHeight = 200;
@@ -552,90 +713,12 @@ export class PlatformDashboardComponent implements OnInit {
     floatingFilter: true,
   };
 
-  get columnDefs(): ColDef[] {
-    const t = (key: string) => this.translate.instant(key);
-    return [
-      {
-        field: 'id',
-        headerName: t('PLATFORM_DASHBOARD.COL_ID'),
-        width: 90,
-        filter: 'agNumberColumnFilter',
-      },
-      {
-        field: 'name',
-        headerName: t('PLATFORM_DASHBOARD.COL_NAME'),
-        flex: 1.4,
-        minWidth: 160,
-        cellRenderer: (params: ICellRendererParams<PlatformTenantSummary>) => {
-          const id = params.data?.id;
-          const name = this.escapeHtml(params.value ?? '');
-          if (id == null) return name;
-          return `<a class="tenant-link" href="/platform/tenants/${id}">${name}</a>`;
-        },
-      },
-      {
-        colId: 'owner',
-        headerName: t('PLATFORM_DASHBOARD.OWNER_CONTACT'),
-        flex: 1.2,
-        minWidth: 140,
-        valueGetter: (p) => p.data?.owner_name || p.data?.owner_email || '',
-        cellRenderer: (params: ICellRendererParams<PlatformTenantSummary>) => {
-          const email = params.data?.owner_email;
-          const label = this.escapeHtml(params.value || email || '');
-          if (!email) {
-            return `<span class="platform-muted">${this.escapeHtml(t('PLATFORM_DASHBOARD.NO_CONTACT'))}</span>`;
-          }
-          return `<a href="mailto:${this.escapeAttr(email)}">${label || this.escapeHtml(email)}</a>`;
-        },
-      },
-      {
-        field: 'tenant_login_count',
-        headerName: t('PLATFORM_DASHBOARD.COL_TENANT_LOGINS'),
-        width: 130,
-        sort: 'desc',
-        filter: 'agNumberColumnFilter',
-        cellRenderer: (params: ICellRendererParams<PlatformTenantSummary>) => {
-          const count = params.value ?? 0;
-          const last = params.data?.tenant_last_login_at
-            ? this.formatShortDate(params.data.tenant_last_login_at)
-            : '—';
-          return `<span data-testid="tenant-login-count"><span class="activity-count">${count}</span><span class="activity-last">${this.escapeHtml(last)}</span></span>`;
-        },
-      },
-      {
-        field: 'product_count',
-        headerName: t('PLATFORM_DASHBOARD.COL_PRODUCTS'),
-        width: 110,
-        filter: 'agNumberColumnFilter',
-      },
-      {
-        field: 'created_at',
-        headerName: t('PLATFORM_DASHBOARD.COL_CREATED'),
-        width: 120,
-        valueFormatter: (p) => (p.value ? this.formatShortDate(p.value) : ''),
-      },
-      {
-        headerName: t('PLATFORM_DASHBOARD.COL_ACTIONS'),
-        colId: 'actions',
-        width: 140,
-        sortable: false,
-        filter: false,
-        floatingFilter: false,
-        cellRenderer: (params: ICellRendererParams<PlatformTenantSummary>) => {
-          const row = params.data;
-          if (!row) return '';
-          const menu = this.escapeAttr(this.publicUrl('public-menu', row));
-          const details = `/platform/tenants/${row.id}`;
-          const menuLabel = this.escapeHtml(t('PLATFORM_DASHBOARD.LINK_MENU'));
-          const detailsLabel = this.escapeHtml(t('PLATFORM_DASHBOARD.VIEW_TENANT'));
-          return `<a class="action-link" href="${menu}" target="_blank" rel="noopener noreferrer">${menuLabel}</a>
-            <a class="action-link" href="${details}">${detailsLabel}</a>`;
-        },
-      },
-    ];
-  }
+  /** Stable reference so AG Grid does not rebuild columns every change detection. */
+  columnDefs: ColDef[] = [];
 
   ngOnInit(): void {
+    this.rebuildColumnDefs();
+    this.langSub = this.translate.onLangChange.subscribe(() => this.rebuildColumnDefs());
     let metricsDone = false;
     let tenantsDone = false;
     const maybeDone = () => {
@@ -669,6 +752,35 @@ export class PlatformDashboardComponent implements OnInit {
         this.loading.set(false);
       },
     });
+    this.loadAttribution(this.attributionDays());
+  }
+
+  setAttributionDays(days: AttributionDays): void {
+    if (this.attributionDays() === days || this.attributionLoading()) return;
+    this.attributionDays.set(days);
+    this.loadAttribution(days);
+  }
+
+  private loadAttribution(days: AttributionDays): void {
+    this.attributionLoading.set(true);
+    this.api.getPlatformSignupAttribution(days).subscribe({
+      next: (res) => {
+        this.attribution.set(res);
+        if (res.days === 7 || res.days === 30 || res.days === 90) {
+          this.attributionDays.set(res.days);
+        }
+        this.attributionLoading.set(false);
+      },
+      error: () => {
+        this.attributionLoading.set(false);
+      },
+    });
+  }
+
+  categoryBarPercent(signups: number): number {
+    const total = this.attribution()?.signup_total ?? 0;
+    if (!total || signups <= 0) return 0;
+    return Math.max(2, Math.round((100 * signups) / total));
   }
 
   setUsageDays(days: UsageDays): void {
@@ -712,9 +824,151 @@ export class PlatformDashboardComponent implements OnInit {
     }
   }
 
+  ngOnDestroy(): void {
+    this.langSub?.unsubscribe();
+  }
+
   onQuickFilter(event: Event): void {
     const value = (event.target as HTMLInputElement | null)?.value ?? '';
     this.quickFilter.set(value);
+  }
+
+  /**
+   * AG Grid can steal cell focus (esp. Safari) and cancel native <a> navigation.
+   * Route in-app links through Angular; open mailto / public menu explicitly.
+   */
+  onTenantGridCellClicked(event: CellClickedEvent<PlatformTenantSummary>): void {
+    const row = event.data;
+    if (!row?.id) return;
+    const mouse = event.event as MouseEvent | undefined;
+    const target = (mouse?.target as HTMLElement | null) ?? null;
+    const anchor = target?.closest?.('a') as HTMLAnchorElement | null;
+    const colId = event.column?.getColId?.() ?? '';
+
+    if (anchor?.classList.contains('action-link') && anchor.target === '_blank') {
+      mouse?.preventDefault?.();
+      const href = anchor.getAttribute('href');
+      if (href) window.open(href, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (anchor?.classList.contains('owner-link') || (colId === 'owner' && row.owner_email)) {
+      mouse?.preventDefault?.();
+      const email = row.owner_email;
+      if (email) window.location.href = `mailto:${email}`;
+      return;
+    }
+    if (
+      colId === 'name' ||
+      colId === 'actions' ||
+      anchor?.classList.contains('tenant-link') ||
+      (anchor?.classList.contains('action-link') && !anchor.target)
+    ) {
+      mouse?.preventDefault?.();
+      void this.router.navigate(['/platform/tenants', row.id]);
+    }
+  }
+
+  private rebuildColumnDefs(): void {
+    const t = (key: string) => this.translate.instant(key);
+    const suppressMouse = () => true;
+    this.columnDefs = [
+      {
+        field: 'id',
+        headerName: t('PLATFORM_DASHBOARD.COL_ID'),
+        width: 90,
+        filter: 'agNumberColumnFilter',
+      },
+      {
+        field: 'name',
+        headerName: t('PLATFORM_DASHBOARD.COL_NAME'),
+        flex: 1.4,
+        minWidth: 160,
+        cellRendererParams: { suppressMouseEventHandling: suppressMouse },
+        cellRenderer: (params: ICellRendererParams<PlatformTenantSummary>) => {
+          const id = params.data?.id;
+          const name = this.escapeHtml(params.value ?? '');
+          if (id == null) return name;
+          return `<a class="tenant-link" href="/platform/tenants/${id}" data-tenant-id="${id}">${name}</a>`;
+        },
+      },
+      {
+        colId: 'owner',
+        headerName: t('PLATFORM_DASHBOARD.OWNER_CONTACT'),
+        flex: 1.2,
+        minWidth: 140,
+        valueGetter: (p) => p.data?.owner_name || p.data?.owner_email || '',
+        cellRendererParams: { suppressMouseEventHandling: suppressMouse },
+        cellRenderer: (params: ICellRendererParams<PlatformTenantSummary>) => {
+          const email = params.data?.owner_email;
+          const label = this.escapeHtml(params.value || email || '');
+          if (!email) {
+            return `<span class="platform-muted">${this.escapeHtml(t('PLATFORM_DASHBOARD.NO_CONTACT'))}</span>`;
+          }
+          return `<a class="owner-link" href="mailto:${this.escapeAttr(email)}">${label || this.escapeHtml(email)}</a>`;
+        },
+      },
+      {
+        field: 'tenant_login_count',
+        headerName: t('PLATFORM_DASHBOARD.COL_TENANT_LOGINS'),
+        width: 130,
+        sort: 'desc',
+        filter: 'agNumberColumnFilter',
+        cellRenderer: (params: ICellRendererParams<PlatformTenantSummary>) => {
+          const count = params.value ?? 0;
+          const last = params.data?.tenant_last_login_at
+            ? this.formatShortDate(params.data.tenant_last_login_at)
+            : '—';
+          return `<span data-testid="tenant-login-count"><span class="activity-count">${count}</span><span class="activity-last">${this.escapeHtml(last)}</span></span>`;
+        },
+      },
+      {
+        field: 'product_count',
+        headerName: t('PLATFORM_DASHBOARD.COL_PRODUCTS'),
+        width: 110,
+        filter: 'agNumberColumnFilter',
+      },
+      {
+        field: 'created_at',
+        headerName: t('PLATFORM_DASHBOARD.COL_CREATED'),
+        width: 120,
+        valueFormatter: (p) => (p.value ? this.formatShortDate(p.value) : ''),
+      },
+      {
+        field: 'signup_source_category',
+        headerName: t('PLATFORM_DASHBOARD.COL_SIGNUP_SOURCE'),
+        width: 120,
+        valueFormatter: (p) => {
+          const v = (p.value || '').toString().toLowerCase();
+          if (!v) return '—';
+          return t('PLATFORM_DASHBOARD.ATTR_CAT_' + v.toUpperCase());
+        },
+      },
+      {
+        field: 'signup_referrer_host',
+        headerName: t('PLATFORM_DASHBOARD.COL_REFERRER'),
+        width: 140,
+        valueFormatter: (p) => p.value || '—',
+      },
+      {
+        headerName: t('PLATFORM_DASHBOARD.COL_ACTIONS'),
+        colId: 'actions',
+        width: 160,
+        sortable: false,
+        filter: false,
+        floatingFilter: false,
+        cellRendererParams: { suppressMouseEventHandling: suppressMouse },
+        cellRenderer: (params: ICellRendererParams<PlatformTenantSummary>) => {
+          const row = params.data;
+          if (!row) return '';
+          const menu = this.escapeAttr(this.publicUrl('public-menu', row));
+          const details = `/platform/tenants/${row.id}`;
+          const menuLabel = this.escapeHtml(t('PLATFORM_DASHBOARD.LINK_MENU'));
+          const detailsLabel = this.escapeHtml(t('PLATFORM_DASHBOARD.VIEW_TENANT'));
+          return `<a class="action-link" href="${menu}" target="_blank" rel="noopener noreferrer">${menuLabel}</a>
+            <a class="action-link" href="${details}" data-tenant-id="${row.id}">${detailsLabel}</a>`;
+        },
+      },
+    ];
   }
 
   private usageMax(): number {

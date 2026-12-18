@@ -1,7 +1,6 @@
 import { Component, inject, signal, computed, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
-import { environment } from '../../environments/environment';
 import {
   ApiService,
   Order,
@@ -12,7 +11,6 @@ import {
   OrderItemCreate,
   OrderLineModifiers,
   FiscalInvoicePublic,
-  TseTransactionPublic,
   Product,
   User,
   OrderDeliveryUpdate,
@@ -22,15 +20,18 @@ import { AudioService } from '../services/audio.service';
 import { WaiterAlertService, WaiterAlertItem } from '../services/waiter-alert.service';
 import { PermissionService, Permission } from '../services/permission.service';
 import { PrintBridgeService } from '../services/print-bridge.service';
+import { OrderInvoicePrintService } from '../services/order-invoice-print.service';
 import { StaffToastService } from '../services/staff-toast.service';
 import { Subscription } from 'rxjs';
 import { AgGridAngular } from 'ag-grid-angular';
 import { SidebarComponent } from '../shared/sidebar.component';
 import { StaffPosPageHeaderComponent } from '../shared/staff-pos-page-header.component';
 import { FocusFirstInputDirective } from '../shared/focus-first-input.directive';
+import { DeliveryMapEmbedComponent } from '../shared/delivery-map-embed.component';
 import { OfflineCashSaleComponent } from './offline-cash-sale.component';
 import { OrderPaymentModalComponent } from './order-payment-modal.component';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { MigrationCsvImportComponent } from '../shared/migration-csv-import.component';
+import { TranslatePipe, TranslateDirective, TranslateService } from '@ngx-translate/core';
 import { intlLocaleFromTranslate } from '../shared/intl-locale';
 import { currencySymbolFromIsoCode } from '../shared/currency-symbol';
 import { minorFractionDigits, minorToMajor } from '../shared/money';
@@ -55,12 +56,17 @@ ModuleRegistry.registerModules([
 @Component({
   selector: 'app-orders',
   standalone: true,
-  imports: [AgGridAngular, SidebarComponent, StaffPosPageHeaderComponent, FormsModule, FocusFirstInputDirective, TranslateModule, OfflineCashSaleComponent, OrderPaymentModalComponent],
+  imports: [AgGridAngular, SidebarComponent, StaffPosPageHeaderComponent, FormsModule, FocusFirstInputDirective, TranslatePipe, TranslateDirective, OfflineCashSaleComponent, OrderPaymentModalComponent, DeliveryMapEmbedComponent, MigrationCsvImportComponent],
   template: `
     <app-sidebar>
         <app-staff-pos-page-header>
             <h1>{{ 'ORDERS.TITLE' | translate }}</h1>
             <div class="page-header-actions">
+              @if (canDeleteOrder()) {
+                <button type="button" class="btn btn-ghost" (click)="csvImportOpen.set(true)" data-testid="orders-import-csv">
+                  {{ 'ORDERS.IMPORT_CSV' | translate }}
+                </button>
+              }
               @if (canUpdateStatus()) {
                 <button type="button" class="btn btn-primary" (click)="openCreateDeliveryModal()">
                   {{ 'ORDERS.NEW_DELIVERY_ORDER' | translate }}
@@ -74,6 +80,18 @@ ModuleRegistry.registerModules([
               </button>
             </div>
         </app-staff-pos-page-header>
+
+        @if (csvImportOpen()) {
+          <app-migration-csv-import
+            kind="orders"
+            titleKey="ORDERS.IMPORT_CSV_TITLE"
+            ledeKey="ORDERS.IMPORT_CSV_LEDE"
+            hintKey="ORDERS.IMPORT_CSV_HINT"
+            placeholderKey="ORDERS.IMPORT_CSV_PLACEHOLDER"
+            (closed)="csvImportOpen.set(false)"
+            (imported)="onOrdersCsvImported()"
+          />
+        }
 
         <div class="content">
           @if (canMarkPaid() && canUpdateStatus()) {
@@ -1033,10 +1051,42 @@ ModuleRegistry.registerModules([
                           <button type="button" class="btn btn-sm btn-secondary" (click)="toggleModifierEdit(item)">
                             {{ modifierEditItemId === item.id ? ('COMMON.CANCEL' | translate) : ('ORDERS.MODIFIERS' | translate) }}
                           </button>
+                          @if (canReplaceEditItem(order, item)) {
+                            <button
+                              type="button"
+                              class="btn btn-sm btn-secondary"
+                              (click)="toggleReplaceEdit(item)"
+                              data-testid="orders-replace-item"
+                            >
+                              {{ replaceEditItemId === item.id ? ('COMMON.CANCEL' | translate) : ('ORDERS.REPLACE_ITEM' | translate) }}
+                            </button>
+                          }
                           <button type="button" class="btn btn-sm btn-remove-item" (click)="removeEditItem(order.id, item.id!, item.status ?? 'pending')" [title]="'ORDERS.REMOVE_ITEM' | translate">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                           </button>
                         </div>
+                        @if (replaceEditItemId === item.id) {
+                          <div class="replace-edit-fields" data-testid="orders-replace-item-panel">
+                            <label class="modifier-label">{{ 'ORDERS.REPLACE_WITH_PRODUCT' | translate }}</label>
+                            <div class="add-items-row">
+                              <select class="form-select" [(ngModel)]="replaceProductId" [name]="'replace-prod-' + item.id">
+                                <option [ngValue]="null">{{ 'COMMON.SELECT' | translate }}</option>
+                                @for (p of editOrderTenantProducts(); track p.id) {
+                                  <option [ngValue]="p.id">{{ p.name }} — {{ formatPrice(p.price_cents) }}</option>
+                                }
+                              </select>
+                              <button
+                                type="button"
+                                class="btn btn-primary btn-sm"
+                                (click)="confirmReplaceEditItem(order.id, item)"
+                                [disabled]="!replaceProductId || replacingItem()"
+                                data-testid="orders-replace-item-confirm"
+                              >
+                                {{ replacingItem() ? ('COMMON.LOADING' | translate) : ('ORDERS.REPLACE_ITEM' | translate) }}
+                              </button>
+                            </div>
+                          </div>
+                        }
                         @if (modifierEditItemId === item.id) {
                           <div class="modifier-edit-fields">
                             <label class="modifier-label">{{ 'ORDERS.LINE_MODIFIERS_REMOVE' | translate }}</label>
@@ -1235,7 +1285,12 @@ ModuleRegistry.registerModules([
                       <option [ngValue]="c.id">{{ c.full_name || c.email }}</option>
                     }
                   </select>
+                  <p class="hint">{{ 'ORDERS.COURIER_OVERRIDE_HINT' | translate }}</p>
                 </div>
+                <app-delivery-map-embed
+                  [delivery]="editDeliveryMapPoint()"
+                  [pickup]="editDeliveryPickupPoint()"
+                />
               </div>
               <div class="modal-actions">
                 <button type="button" class="btn btn-secondary" (click)="closeEditDeliveryModal()">{{ 'COMMON.CANCEL' | translate }}</button>
@@ -2482,6 +2537,7 @@ export class OrdersComponent implements OnInit, OnDestroy {
   private waiterAlerts = inject(WaiterAlertService);
   private permissions = inject(PermissionService);
   private printBridge = inject(PrintBridgeService);
+  private invoicePrint = inject(OrderInvoicePrintService);
   private staffToast = inject(StaffToastService);
 
   // Permission checks for UI
@@ -2513,6 +2569,12 @@ export class OrdersComponent implements OnInit, OnDestroy {
   canCancelOrder = computed(() => this.permissions.hasPermission(this.api.getCurrentUser(), 'order:cancel'));
   canRemoveItem = computed(() => this.permissions.hasPermission(this.api.getCurrentUser(), 'order:remove_item'));
   canDeleteOrder = computed(() => this.permissions.hasPermission(this.api.getCurrentUser(), 'order:delete'));
+  csvImportOpen = signal(false);
+
+  onOrdersCsvImported(): void {
+    this.csvImportOpen.set(false);
+    this.loadOrders();
+  }
 
   /** Paid/completed orders affect Reports; unpaid cleanup still uses canDeleteOrder. */
   orderAffectsReports(order: Order): boolean {
@@ -2582,6 +2644,33 @@ export class OrdersComponent implements OnInit, OnDestroy {
   deliveryDraftItems: { product_id: number; name: string; quantity: number }[] = [];
   deliveryAddProductId: number | null = null;
   deliveryAddQuantity = 1;
+
+  editDeliveryMapPoint = computed(() => {
+    const o = this.editDeliveryOrder();
+    if (
+      o?.delivery_latitude == null ||
+      o?.delivery_longitude == null ||
+      !Number.isFinite(o.delivery_latitude) ||
+      !Number.isFinite(o.delivery_longitude)
+    ) {
+      return null;
+    }
+    return { lat: o.delivery_latitude, lon: o.delivery_longitude };
+  });
+
+  editDeliveryPickupPoint = computed(() => {
+    const o = this.editDeliveryOrder();
+    if (
+      o?.restaurant_latitude == null ||
+      o?.restaurant_longitude == null ||
+      !Number.isFinite(o.restaurant_latitude) ||
+      !Number.isFinite(o.restaurant_longitude)
+    ) {
+      return null;
+    }
+    return { lat: o.restaurant_latitude, lon: o.restaurant_longitude };
+  });
+
   orderToMarkPaid = signal<Order | null>(null);
   /** When true, payment modal confirms finish (deliver all + pay) instead of pay-only. */
   paymentModalFinishMode = signal(false);
@@ -2620,6 +2709,10 @@ export class OrdersComponent implements OnInit, OnDestroy {
   modifierEditAdd = '';
   modifierEditSubstitute = '';
   savingItemModifiers = signal(false);
+  /** Replace product on unpaid undelivered line (#586). */
+  replaceEditItemId: number | null = null;
+  replaceProductId: number | null = null;
+  replacingItem = signal(false);
 
   waiterAlert = signal<WaiterAlertItem | null>(null);
 
@@ -3305,6 +3398,8 @@ export class OrdersComponent implements OnInit, OnDestroy {
                   customer_name: res.customer_name ?? undefined,
                   notes: res.notes ?? undefined,
                   courier_user_id: res.courier_user_id,
+                  delivery_latitude: res.delivery_latitude ?? o.delivery_latitude,
+                  delivery_longitude: res.delivery_longitude ?? o.delivery_longitude,
                 }
               : o
           )
@@ -3325,6 +3420,54 @@ export class OrdersComponent implements OnInit, OnDestroy {
 
   canAddItemsToOrder(order: Order): boolean {
     return !!(order.table_id != null && order.table_token && order.status !== 'paid' && order.status !== 'cancelled');
+  }
+
+  /** Unpaid, undelivered, active line can be replaced with another product (#586). */
+  canReplaceEditItem(order: Order, item: OrderItem): boolean {
+    if (!item.id || item.removed_by_customer) return false;
+    if (item.status === 'delivered' || item.status === 'cancelled') return false;
+    if (order.paid_at || order.status === 'paid' || order.status === 'cancelled') return false;
+    return true;
+  }
+
+  toggleReplaceEdit(item: OrderItem): void {
+    if (this.replaceEditItemId === item.id) {
+      this.replaceEditItemId = null;
+      this.replaceProductId = null;
+      return;
+    }
+    this.modifierEditItemId = null;
+    this.replaceEditItemId = item.id ?? null;
+    this.replaceProductId = null;
+  }
+
+  confirmReplaceEditItem(orderId: number, item: OrderItem): void {
+    if (!item.id || !this.replaceProductId) return;
+    this.replacingItem.set(true);
+    this.api
+      .replaceOrderItemStaff(orderId, item.id, {
+        product_id: this.replaceProductId,
+        source: 'tenant_product',
+      })
+      .subscribe({
+        next: () => {
+          this.replacingItem.set(false);
+          this.replaceEditItemId = null;
+          this.replaceProductId = null;
+          this.showToast(this.translate.instant('ORDERS.ITEM_REPLACED'), 'success');
+          this.refreshEditOrder(orderId);
+        },
+        error: (err) => {
+          this.replacingItem.set(false);
+          const detail = err?.error?.detail;
+          this.showToast(
+            typeof detail === 'string' && detail.trim()
+              ? detail
+              : this.translate.instant('ORDERS.FAILED_TO_REPLACE_ITEM'),
+            'error',
+          );
+        },
+      });
   }
 
   updateEditItemQuantity(orderId: number, itemId: number, quantity: number) {
@@ -4154,299 +4297,14 @@ export class OrdersComponent implements OnInit, OnDestroy {
     billingCustomer?: BillingCustomer | null,
     fiscalMeta?: FiscalInvoicePublic | null
   ) {
-    let tseMeta: TseTransactionPublic | null = null;
-    if (order.id != null && this.tseEnabled()) {
-      try {
-        tseMeta = await new Promise<TseTransactionPublic | null>((resolve) => {
-          this.api.getOrderTseTransaction(order.id!).subscribe({
-            next: (row) => resolve(row),
-            error: () => resolve(null),
-          });
-        });
-      } catch {
-        tseMeta = null;
-      }
-    }
-
-    // Invoice / Factura is always a browser HTML print (#529). Optionally also enqueue a
-    // thermal receipt when a LAN agent is online — never skip the browser dialog on bridge success.
-    if (order.id != null) {
-      const result = await this.printBridge.tryEnqueue('receipt', order.id, 'receipt');
-      if (result.ok) {
-        this.showToast(this.translate.instant('ORDERS.PRINT_BRIDGE_ALSO_SENT'), 'success');
-      }
-      // Offline / error: continue to browser invoice without a bridge toast.
-    }
-
-    const settings = this.tenantSettings();
-    const tenantId = this.api.getCurrentUser()?.tenant_id;
-    const logoUrl = settings?.logo_filename && tenantId
-      ? this.api.getTenantLogoUrl(settings.logo_filename, tenantId)
-      : null;
-
-    const businessName = settings?.name || 'Business';
-    const address = settings?.address ? `<p>${this.escapeHtml(settings.address)}</p>` : '';
-    const taxLine: string[] = [];
-    if (settings?.tax_id) taxLine.push(`Tax ID: ${this.escapeHtml(settings.tax_id)}`);
-    if (settings?.cif) taxLine.push(`CIF: ${this.escapeHtml(settings.cif)}`);
-    const taxBlock = taxLine.length ? `<p style="font-size:11px;color:#555;">${taxLine.join(' &nbsp;|&nbsp; ')}</p>` : '';
-
-    const dateStr = order.created_at
-      ? new Date(order.created_at.endsWith('Z') || order.created_at.includes('+') || order.created_at.includes('-', 10) ? order.created_at : order.created_at + 'Z').toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-      : '';
-
-    const items = (order.items || []).filter(i => !i.removed_by_customer);
-    const rows = items.map(i => {
-      const lineTotal = (i.price_cents || 0) * (i.quantity || 1);
-      const taxCents = i.tax_amount_cents ?? 0;
-      const cust = this.formatItemModifiersLine(i);
-      const nameCell = cust
-        ? `${this.escapeHtml(i.product_name || '')}<br/><span style="font-size:11px;color:#555;">${this.escapeHtml(cust)}</span>`
-        : this.escapeHtml(i.product_name || '');
-      return `<tr>
-        <td>${nameCell}</td>
-        <td style="text-align:center">${i.quantity || 1}</td>
-        <td style="text-align:right">${this.formatPrice(i.price_cents || 0)}</td>
-        <td style="text-align:right">${taxCents > 0 ? this.formatPrice(taxCents) : '—'}</td>
-        <td style="text-align:right">${this.formatPrice(lineTotal)}</td>
-      </tr>`;
-    }).join('');
-
-    const subtotalCents = items.reduce(
-      (s, i) => s + (i.price_cents || 0) * (i.quantity || 1),
-      0
-    );
-    const tipAmt = order.tip_amount_cents || 0;
-    const tipPct = order.tip_percent_applied;
-    const surchargeAmt = order.floor_surcharge_cents || 0;
-    const surchargePct = order.floor_surcharge_percent;
-    const tipTaxRate = Math.min(
-      100,
-      Math.max(0, Math.floor(Number(settings?.tip_tax_rate_percent) || 0))
-    );
-    let tipTaxPart = 0;
-    if (tipAmt > 0 && tipTaxRate > 0) {
-      const den = 100 + tipTaxRate;
-      tipTaxPart = Math.floor((tipAmt * tipTaxRate + den / 2) / den);
-    }
-    const tipLabel =
-      tipPct != null && tipPct > 0
-        ? this.translate.instant('ORDERS.INVOICE_TIP_LINE', { percent: tipPct })
-        : this.translate.instant('ORDERS.TIP');
-    const surchargeLabel = this.translate.instant('ORDERS.FLOOR_SURCHARGE', {
-      percent: surchargePct != null ? surchargePct : '',
+    await this.invoicePrint.printInvoice({
+      order,
+      billingCustomer,
+      fiscalMeta,
+      settings: this.tenantSettings(),
+      currencyCode: this.currencyCode(),
+      currencySymbol: this.currency(),
     });
-    const surchargeTaxPart =
-      surchargeAmt > 0 ? Math.floor((surchargeAmt * 21 + 121 / 2) / 121) : 0;
-    const surchargeRowHtml =
-      surchargeAmt > 0
-        ? `<tr>
-        <td colspan="3">${this.escapeHtml(surchargeLabel)}</td>
-        <td style="text-align:right">${this.formatPrice(surchargeTaxPart)}</td>
-        <td style="text-align:right">${this.formatPrice(surchargeAmt)}</td>
-      </tr>`
-        : '';
-    const tipRowsHtml =
-      tipAmt > 0 || surchargeAmt > 0
-        ? `<tr>
-        <td colspan="4" style="text-align:right;font-size:12px;color:#555;">${this.escapeHtml(this.translate.instant('ORDERS.INVOICE_SUBTOTAL'))}</td>
-        <td style="text-align:right">${this.formatPrice(subtotalCents)}</td>
-      </tr>
-      ${surchargeRowHtml}
-      ${
-        tipAmt > 0
-          ? `<tr>
-        <td colspan="3">${this.escapeHtml(tipLabel)}</td>
-        <td style="text-align:right">${tipTaxPart > 0 ? this.formatPrice(tipTaxPart) : '—'}</td>
-        <td style="text-align:right">${this.formatPrice(tipAmt)}</td>
-      </tr>`
-          : ''
-      }`
-        : '';
-
-    // Totals by tax rate for invoice breakdown
-    const taxByRate: Record<number, number> = {};
-    items.forEach(i => {
-      const rate = i.tax_rate_percent ?? 0;
-      const cents = i.tax_amount_cents ?? 0;
-      if (rate > 0 && cents > 0) {
-        taxByRate[rate] = (taxByRate[rate] ?? 0) + cents;
-      }
-    });
-    if (tipTaxPart > 0) {
-      taxByRate[tipTaxRate] = (taxByRate[tipTaxRate] ?? 0) + tipTaxPart;
-    }
-    if (surchargeTaxPart > 0) {
-      taxByRate[21] = (taxByRate[21] ?? 0) + surchargeTaxPart;
-    }
-    const totalTaxCents = Object.values(taxByRate).reduce((a, b) => a + b, 0);
-    const taxSummaryRows = Object.entries(taxByRate)
-      .sort(([a], [b]) => Number(a) - Number(b))
-      .map(([rate, cents]) =>
-        `<tr><td colspan="4" style="text-align:right; font-size: 12px; color: #555;">IVA ${rate}%</td><td style="text-align:right">${this.formatPrice(cents)}</td></tr>`
-      ).join('');
-
-    let qrDataUrl = '';
-    if (fiscalMeta?.verification_qr_content) {
-      try {
-        const QRCode = (await import('qrcode')).default;
-        qrDataUrl = await QRCode.toDataURL(fiscalMeta.verification_qr_content, { width: 180, margin: 1 });
-      } catch (e) {
-        console.warn('Fiscal QR generation failed', e);
-      }
-    }
-
-    let tseQrDataUrl = '';
-    if (tseMeta?.qr_content) {
-      try {
-        const QRCode = (await import('qrcode')).default;
-        tseQrDataUrl = await QRCode.toDataURL(tseMeta.qr_content, { width: 180, margin: 1 });
-      } catch (e) {
-        console.warn('TSE QR generation failed', e);
-      }
-    }
-
-    const fiscalNumberLine = fiscalMeta
-      ? `${this.escapeHtml(this.translate.instant('ORDERS.FISCAL_INVOICE_NUMBER'))}: ${this.escapeHtml(fiscalMeta.full_number)}`
-      : '';
-    const fiscalBlock =
-      fiscalMeta != null
-        ? `
-  <div class="fiscal-verifactu" style="margin-top: 20px; padding: 14px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc;">
-    <p style="margin: 0 0 10px; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: #334155;">
-      ${this.escapeHtml(this.translate.instant('ORDERS.FISCAL_INVOICE_LABEL'))}
-    </p>
-    <p style="margin: 0 0 12px; font-size: 14px;">${fiscalNumberLine}</p>
-    ${qrDataUrl ? `<div style="text-align:center;margin:8px 0;"><img src="${qrDataUrl}" alt="" width="180" height="180" /></div>` : ''}
-    <p style="margin: 8px 0 0; font-size: 10px; color: #475569; line-height: 1.45; white-space: pre-wrap;">${this.escapeHtml(fiscalMeta.verification_text)}</p>
-  </div>`
-        : '';
-
-    // Non-fiscal pre-cuenta / guest bill only (#475) — never with VeriFactu fiscal block.
-    const precuentaDisclaimerBlock =
-      fiscalMeta == null && this.shouldShowPrecuentaDisclaimer(settings)
-        ? `
-  <div class="precuenta-disclaimer" data-testid="precuenta-print-disclaimer" style="margin-top: 16px; padding: 12px; border: 1px dashed #64748b; border-radius: 6px; text-align: center;">
-    <p style="margin: 0; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; color: #334155;">
-      ${this.escapeHtml(this.translate.instant('ORDERS.PRECUENTA_DISCLAIMER'))}
-    </p>
-  </div>`
-        : '';
-
-    const tseBlock =
-      tseMeta != null
-        ? `
-  <div class="tse-kassensichv" style="margin-top: 20px; padding: 14px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc;">
-    <p style="margin: 0 0 10px; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: #334155;">
-      ${this.escapeHtml(this.translate.instant('ORDERS.TSE_LABEL'))}
-    </p>
-    <p style="margin: 0 0 4px; font-size: 12px;">${this.escapeHtml(this.translate.instant('ORDERS.TSE_SERIAL'))}: ${this.escapeHtml(tseMeta.tse_serial || '')}</p>
-    <p style="margin: 0 0 4px; font-size: 12px;">${this.escapeHtml(this.translate.instant('ORDERS.TSE_COUNTER'))}: ${tseMeta.signature_counter}</p>
-    <p style="margin: 0 0 12px; font-size: 12px;">${this.escapeHtml(this.translate.instant('ORDERS.TSE_TIME'))}: ${this.escapeHtml(tseMeta.time_start || '')}</p>
-    ${tseQrDataUrl ? `<div style="text-align:center;margin:8px 0;"><img src="${tseQrDataUrl}" alt="" width="180" height="180" /></div>` : ''}
-    <p style="margin: 8px 0 0; font-size: 9px; color: #64748b; word-break: break-all;">${this.escapeHtml((tseMeta.signature_value || '').slice(0, 96))}</p>
-    <p style="margin: 8px 0 0; font-size: 9px; color: #94a3b8;">${this.escapeHtml(this.translate.instant('ORDERS.TSE_DISCLAIMER'))}</p>
-  </div>`
-        : '';
-    const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>${fiscalMeta ? this.escapeHtml(fiscalMeta.full_number) : 'Invoice #' + order.id}</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { font-family: 'Segoe UI', system-ui, sans-serif; font-size: 14px; line-height: 1.4; color: #1a1a1a; max-width: 400px; margin: 0 auto; padding: 20px; }
-    .header { text-align: center; margin-bottom: 24px; border-bottom: 2px solid #333; padding-bottom: 16px; }
-    .header img { max-height: 56px; max-width: 180px; }
-    .header h1 { margin: 8px 0 4px; font-size: 1.5rem; font-weight: 700; }
-    .meta { font-size: 12px; color: #555; margin-bottom: 20px; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-    th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #666; border-bottom: 1px solid #ddd; padding: 8px 4px; }
-    th:nth-child(2) { text-align: center; }
-    th:nth-child(3), th:nth-child(4), th:nth-child(5) { text-align: right; }
-    td { padding: 10px 4px; border-bottom: 1px solid #eee; }
-    .total-row { font-weight: 700; font-size: 1.1rem; border-top: 2px solid #333; }
-    .total-row td { padding-top: 12px; }
-    .footer { margin-top: 24px; font-size: 11px; color: #888; text-align: center; }
-    .invoice-oss { margin-top: 24px; padding-top: 12px; border-top: 1px solid #999; font-size: 9px; color: #999; text-align: center; line-height: 1.3; }
-  </style>
-</head>
-<body>
-  <div class="header">
-    ${logoUrl ? `<img src="${this.escapeHtml(logoUrl)}" alt="" />` : ''}
-    <h1>${this.escapeHtml(businessName)}</h1>
-    ${address}
-    ${taxBlock}
-  </div>
-  ${billingCustomer ? `
-  <div class="bill-to" style="margin-bottom: 16px; padding: 12px; background: #f8fafc; border-radius: 6px; font-size: 13px;">
-    <strong style="font-size: 11px; text-transform: uppercase; color: #64748b;">${this.translate.instant('CUSTOMERS.BILL_TO')}</strong>
-    <p style="margin: 6px 0 0; font-weight: 600;">${this.escapeHtml(billingCustomer.company_name || billingCustomer.name)}</p>
-    ${billingCustomer.tax_id ? `<p style="margin: 2px 0 0; color: #555;">Tax ID: ${this.escapeHtml(billingCustomer.tax_id)}</p>` : ''}
-    ${billingCustomer.address ? `<p style="margin: 2px 0 0; color: #555;">${this.escapeHtml(billingCustomer.address)}</p>` : ''}
-    ${billingCustomer.email ? `<p style="margin: 2px 0 0; color: #555;">${this.escapeHtml(billingCustomer.email)}</p>` : ''}
-  </div>
-  ` : ''}
-  <div class="meta">
-    <strong>${this.translate.instant('ORDERS.INVOICE')}</strong>${fiscalMeta ? ' ' + this.escapeHtml(fiscalMeta.full_number) : ' #' + order.id} &nbsp;|&nbsp;
-    ${this.translate.instant('ORDERS.ORDER_TIME')}: ${this.escapeHtml(dateStr)} &nbsp;|&nbsp;
-    ${this.translate.instant('ORDERS.TABLE')}: ${this.escapeHtml(order.table_name || '—')}
-    ${order.customer_name ? ` &nbsp;|&nbsp; ${this.translate.instant('ORDERS.CUSTOMER')}: ${this.escapeHtml(order.customer_name)}` : ''}
-  </div>
-  <table>
-    <thead>
-      <tr>
-        <th>${this.translate.instant('COMMON.NAME')}</th>
-        <th>${this.translate.instant('COMMON.QUANTITY')}</th>
-        <th>${this.translate.instant('COMMON.PRICE')}</th>
-        <th>${this.translate.instant('ORDERS.TAX')}</th>
-        <th>${this.translate.instant('ORDERS.TOTAL')}</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${rows}
-      ${tipRowsHtml}
-    </tbody>
-    ${taxSummaryRows}
-    ${totalTaxCents > 0 ? `<tr><td colspan="4" style="text-align:right; font-size: 12px;">${this.translate.instant('ORDERS.TOTAL_TAX')}</td><td style="text-align:right">${this.formatPrice(totalTaxCents)}</td></tr>` : ''}
-    <tr class="total-row">
-      <td colspan="4">${this.translate.instant('ORDERS.TOTAL')}</td>
-      <td style="text-align:right">${this.formatPrice(order.total_cents || 0)}</td>
-    </tr>
-  </table>
-  ${fiscalBlock}
-  ${precuentaDisclaimerBlock}
-  ${tseBlock}
-  <div class="footer">${this.translate.instant('ORDERS.INVOICE_FOOTER')}</div>
-  <div class="invoice-oss">${this.getInvoiceOssLine()}</div>
-  <script>window.onload = function() { window.print(); window.onafterprint = function() { window.close(); }; }</script>
-</body>
-</html>`;
-
-    const w = window.open('', '_blank');
-    if (w) {
-      w.document.write(html);
-      w.document.close();
-    } else {
-      this.showToast(this.translate.instant('ORDERS.PRINT_POPUP_BLOCKED'), 'error');
-    }
-  }
-
-  /** Non-fiscal guest bill disclaimer (#475): auto follows ES country, on/off overrides. */
-  private shouldShowPrecuentaDisclaimer(settings: TenantSettings | null | undefined): boolean {
-    const mode = (settings?.precuenta_print_disclaimer_mode || 'auto').toString().trim().toLowerCase();
-    if (mode === 'on') return true;
-    if (mode === 'off') return false;
-    const cc = (settings?.country_code || settings?.fiscal_country || '').toString().trim().toUpperCase();
-    return cc === 'ES';
-  }
-
-  private getInvoiceOssLine(): string {
-    const prefix = this.translate.instant('ORDERS.INVOICE_OSS_PREFIX');
-    const repoUrl = 'https://github.com/satisfecho/pos';
-    const version = environment.version || '0.0.0';
-    const commit = environment.commitHash || '';
-    return `${this.escapeHtml(prefix)} · ${this.escapeHtml(repoUrl)} · v${this.escapeHtml(version)}${commit ? ` (${this.escapeHtml(commit)})` : ''}`;
   }
 
   private escapeHtml(s: string): string {

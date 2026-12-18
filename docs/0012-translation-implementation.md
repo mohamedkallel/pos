@@ -79,7 +79,7 @@ Defined in `back/app/models.py`:
 3. Return the **canonical value** from the main table if no translation exists.
 
 ### Management API
-The backend provides dedicated endpoints in `back/app/main.py` for managing these translations:
+The backend provides dedicated endpoints in `back/app/translation_routes.py` (mounted from `main.py` via `include_router`) for managing these translations:
 - `GET /i18n/{entity_type}/{entity_id}`: Retrieves all available translations for an entity.
 - `PUT /i18n/{entity_type}/{entity_id}`: Updates or creates translations for specific fields and languages.
 
@@ -97,6 +97,7 @@ The following languages are currently supported across the stack:
 - **zh-CN:** 中文 (简体)
 - **hi:** हिन्दी
 - **ur:** اردو (RTL - right-to-left layout)
+- **ja:** 日本語
 
 ### Right-to-left (RTL) languages
 
