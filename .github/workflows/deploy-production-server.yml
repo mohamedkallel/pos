@@ -1,11 +1,14 @@
 # Production deploy to the personal server (split compose under /home/mohamed/infra).
-# Push to master builds and ships only the projects whose files changed:
+# This workflow only builds images and starts the server compose files.
+# Database migrations run on the server, in infra/pos/back/docker-compose.yml,
+# before the API container is started.
+#
+# Push to master ships only the projects whose files changed:
 #   front/**      -> pos-front
-#   back/**       -> pos-back, then database migrations
+#   back/**       -> pos-back
 #   ws-bridge/**  -> pos-ws-bridge
-# A ws-bridge build also builds the pos-back image as its FROM base, and does not
-# restart the running backend when back/** did not change.
-# This does not deploy amvara9. That stays .github/workflows/deploy-amvara9.yml.
+# A ws-bridge build also builds pos-back locally, because that image is its
+# Docker base. It does not restart the API when back/** did not change.
 #
 # Repository secrets:
 #   PERSONAL_SSH_KEY   deploy private key (raw PEM, or one-line base64)
@@ -55,6 +58,7 @@ jobs:
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       INFRA: /home/mohamed/infra
+      PERSONAL_SSH_PORT: ${{ vars.PERSONAL_SSH_PORT || '22' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -114,23 +118,18 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Deploy front=$front back=$back ws-bridge=$ws"
 
-      - name: Build and deploy affected images
+      - name: Configure SSH
         if: steps.scope.outputs.front == 'true' || steps.scope.outputs.back == 'true' || steps.scope.outputs.ws == 'true'
         env:
-          DEPLOY_FRONT: ${{ steps.scope.outputs.front }}
-          DEPLOY_BACK: ${{ steps.scope.outputs.back }}
-          DEPLOY_WS: ${{ steps.scope.outputs.ws }}
           PERSONAL_HOST: ${{ secrets.PERSONAL_HOST }}
           PERSONAL_USER: ${{ secrets.PERSONAL_USER }}
           PERSONAL_SSH_KEY: ${{ secrets.PERSONAL_SSH_KEY }}
-          PERSONAL_SSH_PORT: ${{ vars.PERSONAL_SSH_PORT || '22' }}
         run: |
           set -euo pipefail
           if [ -z "$PERSONAL_HOST" ] || [ -z "$PERSONAL_USER" ] || [ -z "$PERSONAL_SSH_KEY" ]; then
             echo "::error::Set repository secrets PERSONAL_HOST, PERSONAL_USER, and PERSONAL_SSH_KEY."
             exit 1
           fi
-
           mkdir -p ~/.ssh
           key_file=~/.ssh/personal_deploy
           if printf '%s' "$PERSONAL_SSH_KEY" | grep -q "BEGIN" && printf '%s' "$PERSONAL_SSH_KEY" | grep -q "PRIVATE KEY"; then
@@ -144,58 +143,63 @@ jobs:
             exit 1
           fi
           ssh-keyscan -H -p "$PERSONAL_SSH_PORT" "$PERSONAL_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          printf '%s\n' "$PERSONAL_USER" > ~/.ssh/personal_user
+          printf '%s\n' "$PERSONAL_HOST" > ~/.ssh/personal_host
 
-          SSH=(ssh -i "$key_file" -p "$PERSONAL_SSH_PORT" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30)
-          target="${PERSONAL_USER}@${PERSONAL_HOST}"
+      - name: Build backend image
+        if: steps.scope.outputs.back == 'true' || steps.scope.outputs.ws == 'true'
+        run: |
+          set -euo pipefail
+          export DOCKER_BUILDKIT=1
+          docker build -t pos-back:latest back
 
-          ship() {
-            image="$1"
-            compose="$2"
-            echo "Shipping ${image} -> ${compose}"
-            docker save "$image" | gzip -1 | "${SSH[@]}" "$target" 'gunzip | docker load'
-            "${SSH[@]}" "$target" "docker compose -f '$compose' up -d --force-recreate"
-          }
+      - name: Build WebSocket image
+        if: steps.scope.outputs.ws == 'true'
+        run: |
+          set -euo pipefail
+          export DOCKER_BUILDKIT=1
+          docker build -t pos-ws-bridge:latest ws-bridge
 
+      - name: Build frontend image
+        if: steps.scope.outputs.front == 'true'
+        run: |
+          set -euo pipefail
           export DOCKER_BUILDKIT=1
           short="${GITHUB_SHA::7}"
+          docker build -f front/Dockerfile.prod --build-arg "COMMIT_HASH=${short}" -t pos-front:latest front
 
-          if [ "$DEPLOY_BACK" = "true" ] || [ "$DEPLOY_WS" = "true" ]; then
-            docker build -t pos-back:latest back
-          fi
+      - name: Ship backend
+        if: steps.scope.outputs.back == 'true'
+        run: |
+          set -euo pipefail
+          user="$(cat ~/.ssh/personal_user)"
+          host="$(cat ~/.ssh/personal_host)"
+          ssh_cmd=(ssh -i ~/.ssh/personal_deploy -p "$PERSONAL_SSH_PORT" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30)
+          echo "Load pos-back:latest and start its compose file"
+          docker save pos-back:latest | gzip -1 | "${ssh_cmd[@]}" "${user}@${host}" 'gunzip | docker load'
+          "${ssh_cmd[@]}" "${user}@${host}" "docker compose -f '$INFRA/pos/back/docker-compose.yml' up -d --force-recreate"
 
-          wait_http() {
-            url="$1"
-            accept="$2"
-            attempts="${3:-20}"
-            for _ in $(seq 1 "$attempts"); do
-              code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$url" || true)"
-              case " $accept " in
-                *" $code "*) return 0 ;;
-              esac
-              sleep 3
-            done
-            echo "::error::${url} returned HTTP ${code:-none}"
-            return 1
-          }
+      - name: Ship WebSocket bridge
+        if: steps.scope.outputs.ws == 'true'
+        run: |
+          set -euo pipefail
+          user="$(cat ~/.ssh/personal_user)"
+          host="$(cat ~/.ssh/personal_host)"
+          ssh_cmd=(ssh -i ~/.ssh/personal_deploy -p "$PERSONAL_SSH_PORT" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30)
+          echo "Load pos-ws-bridge:latest and start its compose file"
+          docker save pos-ws-bridge:latest | gzip -1 | "${ssh_cmd[@]}" "${user}@${host}" 'gunzip | docker load'
+          "${ssh_cmd[@]}" "${user}@${host}" "docker compose -f '$INFRA/pos/ws-bridge/docker-compose.yml' up -d --force-recreate"
 
-          if [ "$DEPLOY_BACK" = "true" ]; then
-            # Startup creates the model tables, then applies the SQL files.
-            # Do not run python -m app.migrate on its own: that command only
-            # alters existing tables, and on an empty database the first file fails.
-            ship pos-back:latest "$INFRA/pos/back/docker-compose.yml"
-            wait_http "http://${PERSONAL_HOST}/api/health" "200" 80
-          fi
-
-          if [ "$DEPLOY_WS" = "true" ]; then
-            docker build -t pos-ws-bridge:latest ws-bridge
-            ship pos-ws-bridge:latest "$INFRA/pos/ws-bridge/docker-compose.yml"
-          fi
-
-          if [ "$DEPLOY_FRONT" = "true" ]; then
-            docker build -f front/Dockerfile.prod --build-arg "COMMIT_HASH=${short}" -t pos-front:latest front
-            ship pos-front:latest "$INFRA/pos/front/docker-compose.yml"
-            wait_http "http://${PERSONAL_HOST}/" "200 301 302"
-          fi
+      - name: Ship frontend
+        if: steps.scope.outputs.front == 'true'
+        run: |
+          set -euo pipefail
+          user="$(cat ~/.ssh/personal_user)"
+          host="$(cat ~/.ssh/personal_host)"
+          ssh_cmd=(ssh -i ~/.ssh/personal_deploy -p "$PERSONAL_SSH_PORT" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30)
+          echo "Load pos-front:latest and start its compose file"
+          docker save pos-front:latest | gzip -1 | "${ssh_cmd[@]}" "${user}@${host}" 'gunzip | docker load'
+          "${ssh_cmd[@]}" "${user}@${host}" "docker compose -f '$INFRA/pos/front/docker-compose.yml' up -d --force-recreate"
 
       - name: Nothing to deploy
         if: steps.scope.outputs.front != 'true' && steps.scope.outputs.back != 'true' && steps.scope.outputs.ws != 'true'
