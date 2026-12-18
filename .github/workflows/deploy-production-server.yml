@@ -1,0 +1,200 @@
+# Production deploy to the personal server (split compose under /home/mohamed/infra).
+# Push to master builds and ships only the projects whose files changed:
+#   front/**      -> pos-front
+#   back/**       -> pos-back, then database migrations
+#   ws-bridge/**  -> pos-ws-bridge
+# A ws-bridge build also builds the pos-back image as its FROM base, and does not
+# restart the running backend when back/** did not change.
+# This does not deploy amvara9. That stays .github/workflows/deploy-amvara9.yml.
+#
+# Repository secrets:
+#   PERSONAL_SSH_KEY   deploy private key (raw PEM, or one-line base64)
+#   PERSONAL_HOST      server hostname or IP
+#   PERSONAL_USER      SSH user (the infra files live in this user's home)
+# Optional repository variable:
+#   PERSONAL_SSH_PORT  default 22
+# The matching public key must be in that user's authorized_keys.
+# Manual run: Actions -> this workflow -> Run workflow, and pick a component or "all".
+
+name: Deploy production server
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'front/**'
+      - 'back/**'
+      - 'ws-bridge/**'
+      - '.github/workflows/deploy-production-server.yml'
+  workflow_dispatch:
+    inputs:
+      components:
+        description: What to build and deploy
+        required: true
+        default: changed
+        type: choice
+        options:
+          - changed
+          - all
+          - front
+          - back
+          - ws-bridge
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      INFRA: /home/mohamed/infra
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed projects
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          CHOICE: ${{ github.event.inputs.components }}
+        run: |
+          set -eu
+          front=false
+          back=false
+          ws=false
+
+          mark_tree() {
+            local list="$1"
+            if printf '%s\n' "$list" | grep -q '^front/'; then front=true; fi
+            if printf '%s\n' "$list" | grep -q '^back/'; then back=true; fi
+            if printf '%s\n' "$list" | grep -q '^ws-bridge/'; then ws=true; fi
+          }
+
+          case "$EVENT_NAME" in
+            workflow_dispatch)
+              case "$CHOICE" in
+                all) front=true; back=true; ws=true ;;
+                front) front=true ;;
+                back) back=true ;;
+                ws-bridge) ws=true ;;
+                changed|*)
+                  mark_tree "$(git diff --name-only HEAD~1 HEAD)"
+                  ;;
+              esac
+              ;;
+            *)
+              before="$EVENT_BEFORE"
+              if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ]; then
+                front=true
+                back=true
+                ws=true
+              elif ! printf '%s' "$before" | grep -Eq '^[0-9a-f]{40}$'; then
+                echo "::error::Unexpected before SHA"
+                exit 1
+              else
+                mark_tree "$(git diff --name-only "$before" "$GITHUB_SHA")"
+              fi
+              ;;
+          esac
+
+          {
+            echo "front=$front"
+            echo "back=$back"
+            echo "ws=$ws"
+          } >> "$GITHUB_OUTPUT"
+          echo "Deploy front=$front back=$back ws-bridge=$ws"
+
+      - name: Build and deploy affected images
+        if: steps.scope.outputs.front == 'true' || steps.scope.outputs.back == 'true' || steps.scope.outputs.ws == 'true'
+        env:
+          DEPLOY_FRONT: ${{ steps.scope.outputs.front }}
+          DEPLOY_BACK: ${{ steps.scope.outputs.back }}
+          DEPLOY_WS: ${{ steps.scope.outputs.ws }}
+          PERSONAL_HOST: ${{ secrets.PERSONAL_HOST }}
+          PERSONAL_USER: ${{ secrets.PERSONAL_USER }}
+          PERSONAL_SSH_KEY: ${{ secrets.PERSONAL_SSH_KEY }}
+          PERSONAL_SSH_PORT: ${{ vars.PERSONAL_SSH_PORT || '22' }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PERSONAL_HOST" ] || [ -z "$PERSONAL_USER" ] || [ -z "$PERSONAL_SSH_KEY" ]; then
+            echo "::error::Set repository secrets PERSONAL_HOST, PERSONAL_USER, and PERSONAL_SSH_KEY."
+            exit 1
+          fi
+
+          mkdir -p ~/.ssh
+          key_file=~/.ssh/personal_deploy
+          if printf '%s' "$PERSONAL_SSH_KEY" | grep -q "BEGIN" && printf '%s' "$PERSONAL_SSH_KEY" | grep -q "PRIVATE KEY"; then
+            printf '%b' "$PERSONAL_SSH_KEY" | tr -d '\r' > "$key_file"
+          else
+            printf '%s' "$PERSONAL_SSH_KEY" | tr -d '\n\r\t ' | base64 -d > "$key_file"
+          fi
+          chmod 600 "$key_file"
+          if ! ssh-keygen -y -f "$key_file" >/dev/null 2>&1; then
+            echo "::error::PERSONAL_SSH_KEY is not a readable private key."
+            exit 1
+          fi
+          ssh-keyscan -H -p "$PERSONAL_SSH_PORT" "$PERSONAL_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+          SSH=(ssh -i "$key_file" -p "$PERSONAL_SSH_PORT" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30)
+          target="${PERSONAL_USER}@${PERSONAL_HOST}"
+
+          ship() {
+            image="$1"
+            compose="$2"
+            echo "Shipping ${image} -> ${compose}"
+            docker save "$image" | gzip -1 | "${SSH[@]}" "$target" 'gunzip | docker load'
+            "${SSH[@]}" "$target" "docker compose -f '$compose' up -d --force-recreate"
+          }
+
+          export DOCKER_BUILDKIT=1
+          short="${GITHUB_SHA::7}"
+
+          if [ "$DEPLOY_BACK" = "true" ] || [ "$DEPLOY_WS" = "true" ]; then
+            docker build -t pos-back:latest back
+          fi
+
+          wait_http() {
+            url="$1"
+            accept="$2"
+            for _ in $(seq 1 20); do
+              code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$url" || true)"
+              case " $accept " in
+                *" $code "*) return 0 ;;
+              esac
+              sleep 3
+            done
+            echo "::error::${url} returned HTTP ${code:-none}"
+            return 1
+          }
+
+          if [ "$DEPLOY_BACK" = "true" ]; then
+            ship pos-back:latest "$INFRA/pos/back/docker-compose.yml"
+            "${SSH[@]}" "$target" 'for i in $(seq 1 40); do docker exec pos-back true >/dev/null 2>&1 && exit 0; sleep 3; done; echo "pos-back did not start" >&2; exit 1'
+            "${SSH[@]}" "$target" 'docker exec pos-back /bin/sh /entrypoints/back.sh python -m app.migrate'
+            wait_http "http://${PERSONAL_HOST}/api/health" "200"
+          fi
+
+          if [ "$DEPLOY_WS" = "true" ]; then
+            docker build -t pos-ws-bridge:latest ws-bridge
+            ship pos-ws-bridge:latest "$INFRA/pos/ws-bridge/docker-compose.yml"
+          fi
+
+          if [ "$DEPLOY_FRONT" = "true" ]; then
+            docker build -f front/Dockerfile.prod --build-arg "COMMIT_HASH=${short}" -t pos-front:latest front
+            ship pos-front:latest "$INFRA/pos/front/docker-compose.yml"
+            wait_http "http://${PERSONAL_HOST}/" "200 301 302"
+          fi
+
+      - name: Nothing to deploy
+        if: steps.scope.outputs.front != 'true' && steps.scope.outputs.back != 'true' && steps.scope.outputs.ws != 'true'
+        run: echo "No changes under front/, back/, or ws-bridge/."

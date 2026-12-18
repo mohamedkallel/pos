@@ -1,0 +1,60 @@
+# This machine only. Do not start the bundled Postgres and Redis.
+# Postgres: container "postgres" on timescale_docker_default (published as localhost:10099).
+# Redis: service "cache" from /home/mohamed/docker/redis on network dakkaken.
+
+services:
+  db:
+    profiles: ["bundled-data"]
+
+  redis:
+    profiles: ["bundled-data"]
+
+  back:
+    # This host disables Docker's default "bridge" network (daemon.json "bridge": "none").
+    # Image builds must use the host network or RUN pip/apk fails with "network bridge not found".
+    build:
+      network: host
+    depends_on: !reset []
+    environment:
+      DB_HOST: ${DB_HOST:-postgres}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres1234}
+      DB_NAME: ${DB_NAME:-pos}
+      REDIS_URL: ${REDIS_URL:-redis://cache:6379}
+    networks:
+      - pos2_net
+      - timescale_docker_default
+      - dakkaken
+
+  ws-bridge:
+    build:
+      network: host
+    depends_on: !reset
+      back:
+        condition: service_started
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://cache:6379}
+    networks:
+      - pos2_net
+      - dakkaken
+
+  front:
+    build:
+      network: host
+    depends_on: !reset
+      - ws-bridge
+      - back
+
+  # Host port 80 is already taken. Publish the app on 4202 only.
+  haproxy:
+    ports: !override
+      - "0.0.0.0:${FRONTEND_PORT:-4202}:4202"
+
+networks:
+  timescale_docker_default:
+    external: true
+    name: timescale_docker_default
+  dakkaken:
+    external: true
+    name: dakkaken
